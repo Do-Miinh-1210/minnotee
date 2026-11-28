@@ -192,45 +192,63 @@
   }
   window.isSelectionToolActive = isSelectionToolActive;
 
-  // 2. KATEX MATH RENDERING HELPER (OFFLINE LOCAL)
+  // 2. KATEX MATH RENDERING HELPER (OFFLINE LOCAL) — v931: chống XSS lưu trữ (đề thi / NHCH nhập từ ngoài)
+  // Ảnh chỉ nhận data:image raster (png/jpeg/gif/webp) hoặc https: — không nhận svg+xml, javascript:, dấu nháy.
+  const SAFE_IMG_SRC_RE = /^(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s"'<>`\\]+)$/i;
+  const INLINE_IMG_STYLE = 'max-width:100%;max-height:220px;border-radius:6px;margin:6px 0;background:#fff;';
+
+  function safeImageSrc(src) {
+    const s = String(src == null ? '' : src).trim();
+    return SAFE_IMG_SRC_RE.test(s) ? s : '';
+  }
+
+  // Khóa phương án (A, B, C, D…) đi vào onclick="…('KEY')" → chỉ chấp nhận chữ/số ngắn.
+  function isSafeOptKey(k) {
+    return /^[A-Za-z0-9]{1,4}$/.test(String(k));
+  }
+
   function renderMath(text) {
     if (text === null || text === undefined) return '';
     text = String(text);
     if (!text) return '';
-    if (typeof katex === 'undefined') return text.replace(/\r?\n/g, '<br>');
 
     const tokens = [];
     let tokIdx = 0;
-    const holdMath = function (tex, displayMode, rawFallback) {
+    const hold = function (html) {
       const key = '\u0000MEAKM' + (tokIdx++) + '\u0000';
-      try {
-        tokens.push({
-          key: key,
-          html: katex.renderToString(tex.trim(), { displayMode: !!displayMode, throwOnError: false })
-        });
-      } catch (e) {
-        tokens.push({ key: key, html: rawFallback });
-      }
+      tokens.push({ key: key, html: html });
       return key;
     };
 
-    // Display math: $$...$$ hoặc \[...\]
-    let res = text.replace(/\$\$([\s\S]*?)\$\$/g, function (m, tex) {
-      return holdMath(tex, true, m);
+    // Ảnh nhúng sẵn (vd. [HINH_ANH:…] đã đổi thành <img>): dựng lại thẻ sạch, bỏ mọi thuộc tính khác ngoài src hợp lệ
+    let res = text.replace(/<img\b[^>]*>/gi, function (tag) {
+      const m = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+      const src = safeImageSrc(m ? (m[1] ?? m[2] ?? m[3]) : '');
+      return src ? hold(`<img src="${escHtml(src)}" alt="Hình minh họa câu hỏi" style="${INLINE_IMG_STYLE}" />`) : '';
     });
-    res = res.replace(/\\\[([\s\S]*?)\\\]/g, function (m, tex) {
-      return holdMath(tex, true, m);
-    });
-    // Inline math: $...$ hoặc \(...\)
-    res = res.replace(/\$([^\$\n\r]+?)\$/g, function (m, tex) {
-      return holdMath(tex, false, m);
-    });
-    res = res.replace(/\\\(([\s\S]*?)\\\)/g, function (m, tex) {
-      return holdMath(tex, false, m);
+    // Định dạng chữ đơn giản không thuộc tính (từ Word/MatrixExamAI) được giữ nguyên
+    res = res.replace(/<br\s*\/?>|<\/?(?:b|i|u|strong|em|sup|sub)>/gi, function (tag) {
+      return hold(/^<br/i.test(tag) ? '<br>' : tag.toLowerCase());
     });
 
-    // Replace line breaks ONLY outside KaTeX HTML/SVG markup so <svg><path d="..."></path></svg> stays valid
-    res = res.replace(/\r?\n/g, '<br>');
+    if (typeof katex !== 'undefined') {
+      const holdMath = function (tex, displayMode, rawFallback) {
+        try {
+          return hold(katex.renderToString(tex.trim(), { displayMode: !!displayMode, throwOnError: false }));
+        } catch (e) {
+          return hold(escHtml(rawFallback));
+        }
+      };
+      // Display math: $$...$$ hoặc \[...\]
+      res = res.replace(/\$\$([\s\S]*?)\$\$/g, function (m, tex) { return holdMath(tex, true, m); });
+      res = res.replace(/\\\[([\s\S]*?)\\\]/g, function (m, tex) { return holdMath(tex, true, m); });
+      // Inline math: $...$ hoặc \(...\)
+      res = res.replace(/\$([^\$\n\r]+?)\$/g, function (m, tex) { return holdMath(tex, false, m); });
+      res = res.replace(/\\\(([\s\S]*?)\\\)/g, function (m, tex) { return holdMath(tex, false, m); });
+    }
+
+    // Escape toàn bộ chữ còn lại; xuống dòng → <br> chỉ ngoài markup KaTeX (giữ <svg><path d="…"> hợp lệ)
+    res = escHtml(res).replace(/\r?\n/g, '<br>');
     for (let i = 0; i < tokens.length; i++) {
       res = res.split(tokens[i].key).join(tokens[i].html);
     }
@@ -373,19 +391,14 @@
     const qExplanation = q.explanation || q.solution || '';
 
     // Build extra resolved images gallery only if not already embedded in q.content
-    let extraImagesHtml = '';
+    // v931: chỉ giữ src hợp lệ, ảnh được gán qua DOM API sau khi dựng khung (không nội suy chuỗi vào HTML)
+    let galleryImgSrcs = [];
     if (Array.isArray(q.resolvedImages) && q.resolvedImages.length > 0 && !/<img\b/i.test(String(q.content || ''))) {
-      const imgTags = q.resolvedImages
-        .map((it) => {
-          const src = typeof it === 'string' ? it : (it && (it.dataUrl || it.url || it.src || ''));
-          return src ? `<img src="${src}" alt="Hình minh họa câu hỏi" />` : '';
-        })
-        .filter(Boolean)
-        .join('');
-      if (imgTags) {
-        extraImagesHtml = `<div class="mea-qc-resolved-imgs">${imgTags}</div>`;
-      }
+      galleryImgSrcs = q.resolvedImages
+        .map((it) => safeImageSrc(typeof it === 'string' ? it : (it && (it.dataUrl || it.url || it.src || ''))))
+        .filter(Boolean);
     }
+    const extraImagesHtml = galleryImgSrcs.length ? '<div class="mea-qc-resolved-imgs"></div>' : '';
 
     // Render Options HTML
     let optionsHtml = '';
@@ -398,6 +411,7 @@
       }
       const correctAns = qCorrect;
       for (const [k, optVal] of entries) {
+        if (!isSafeOptKey(k)) continue;
         const kUpper = String(k).toUpperCase();
         const isSel = String(card.userSelected || '').toUpperCase() === kUpper;
         let stateCls = isSel ? 'selected' : '';
@@ -422,13 +436,13 @@
     // Render Status Badge
     let badgeHtml = '';
     if (card.isRevealed) {
-      const correctKey = qCorrect;
+      const correctKey = escHtml(qCorrect);
       if (!card.userSelected) {
         badgeHtml = `<span class="mea-qc-result-badge info">Đáp án: ${correctKey || '—'}</span>`;
-      } else if (card.userSelected.toUpperCase() === correctKey) {
+      } else if (card.userSelected.toUpperCase() === qCorrect) {
         badgeHtml = `<span class="mea-qc-result-badge correct">✓ Chính xác! Đáp án đúng: ${correctKey}</span>`;
       } else {
-        badgeHtml = `<span class="mea-qc-result-badge wrong">✗ Bạn chọn ${card.userSelected}. Đáp án đúng: ${correctKey || '—'}</span>`;
+        badgeHtml = `<span class="mea-qc-result-badge wrong">✗ Bạn chọn ${escHtml(card.userSelected)}. Đáp án đúng: ${correctKey || '—'}</span>`;
       }
     }
 
@@ -440,9 +454,9 @@
             <circle cx="9" cy="5" r="1"></circle><circle cx="9" cy="12" r="1"></circle><circle cx="9" cy="19" r="1"></circle>
             <circle cx="15" cy="5" r="1"></circle><circle cx="15" cy="12" r="1"></circle><circle cx="15" cy="19" r="1"></circle>
           </svg>
-          <span class="mea-qc-badge-num">${qCode}</span>
-          ${q.level ? `<span class="mea-qc-badge-level">${q.level}</span>` : ''}
-          ${q.topic ? `<span class="mea-qc-badge-topic" title="${q.topic}">${q.topic}</span>` : ''}
+          <span class="mea-qc-badge-num">${escHtml(qCode)}</span>
+          ${q.level ? `<span class="mea-qc-badge-level">${escHtml(q.level)}</span>` : ''}
+          ${q.topic ? `<span class="mea-qc-badge-topic" title="${escHtml(q.topic)}">${escHtml(q.topic)}</span>` : ''}
         </div>
 
         <div class="mea-qc-header-actions" onpointerdown="event.stopPropagation()">
@@ -497,6 +511,18 @@
       <!-- Resizer Handle -->
       <div class="mea-qc-resizer" onpointerdown="window.startResizeQc(event, ${pageIdx})"></div>
     `;
+
+    if (galleryImgSrcs.length) {
+      const gallery = el.querySelector('.mea-qc-resolved-imgs');
+      if (gallery) {
+        galleryImgSrcs.forEach((src) => {
+          const img = document.createElement('img');
+          img.alt = 'Hình minh họa câu hỏi';
+          img.src = src;
+          gallery.appendChild(img);
+        });
+      }
+    }
 
     // Nháy đúp (double-click) để mở Modal chỉnh sửa câu hỏi tức thì
     el.addEventListener('dblclick', function (e) {
@@ -2053,7 +2079,7 @@
     }
     saveStoredExamsList(list);
     window.__meaExamsList = list;
-    showToast(`Đã lưu "${exam.title}" vào Kho Lưu Trữ thành công!`);
+    showToast(`Đã lưu "${escHtml(exam.title)}" vào Kho Lưu Trữ thành công!`);
     const overlay = document.getElementById('mea-qb-modal-overlay');
     if (overlay) renderQuestionBankModalContent(overlay);
   };
@@ -2064,7 +2090,7 @@
     const examTitle = target ? target.title : 'đề thi này';
     const ok = await window.meaConfirm({
       title: 'Xóa Đề Thi Khỏi Kho',
-      message: `Bạn có chắc chắn muốn xóa "${examTitle}" khỏi Kho Lưu Trữ?`,
+      message: `Bạn có chắc chắn muốn xóa "${escHtml(examTitle)}" khỏi Kho Lưu Trữ?`,
       confirmText: 'Xác nhận xóa',
       cancelText: 'Hủy bỏ',
       isDanger: true
@@ -2116,7 +2142,7 @@
     a.download = `${(ex.title || 'de_thi').replace(/[^a-zA-Z0-9-_]/g, '_')}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`Đã tải file JSON cho "${ex.title}"!`);
+    showToast(`Đã tải file JSON cho "${escHtml(ex.title)}"!`);
   };
 
   // Xuất file HTML Trình Chiếu Độc Lập (Standalone HTML Slide)
@@ -2132,7 +2158,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>${ex.title} - Trình Chiếu Slide HTML</title>
+  <title>${escHtml(ex.title)} - Trình Chiếu Slide HTML</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
   <script src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
   <style>
@@ -2267,7 +2293,7 @@
   <header>
     <div style="display:flex;align-items:center;gap:12px;">
       <span class="badge-code" id="slide-code">Câu 1</span>
-      <span class="title" id="exam-title">${ex.title}</span>
+      <span class="title" id="exam-title">${escHtml(ex.title)}</span>
     </div>
     <div style="display:flex;gap:10px;">
       <button onclick="toggleAnswer()">👁️ Lời Giải (E)</button>
@@ -2286,18 +2312,29 @@
     <div class="progress-bar" id="progress-bar"></div>
   </footer>
   <script>
-    const exam = ${JSON.stringify(ex)};
+    const exam = ${JSON.stringify(ex).replace(/</g, '\\u003c')};
     let curIdx = 0;
     let showAns = false;
     let selectedOption = null;
 
+    function esc(s) {
+      return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+    }
+
     function renderMath(text) {
-      if (!text || typeof katex === 'undefined') return text || '';
-      let res = text.replace(/\$\$([\s\S]*?)\$\$/g, (_, t) => katex.renderToString(t.trim(), { displayMode: true, throwOnError: false }));
-      res = res.replace(/\\\[([\s\S]*?)\\\]/g, (_, t) => katex.renderToString(t.trim(), { displayMode: true, throwOnError: false }));
-      res = res.replace(/\$([^\$\n\r]+?)\$/g, (_, t) => katex.renderToString(t.trim(), { displayMode: false, throwOnError: false }));
-      res = res.replace(/\\\(([\s\S]*?)\\\)/g, (_, t) => katex.renderToString(t.trim(), { displayMode: false, throwOnError: false }));
-      return res.replace(/\n/g, '<br>');
+      if (!text) return '';
+      const toks = [];
+      const hold = (html) => { toks.push(html); return '\\u0000K' + (toks.length - 1) + '\\u0000'; };
+      const tex = (t, d) => { try { return hold(katex.renderToString(t.trim(), { displayMode: d, throwOnError: false })); } catch (e) { return hold(esc(t)); } };
+      let res = String(text);
+      if (typeof katex !== 'undefined') {
+        res = res.replace(/\\$\\$([\\s\\S]*?)\\$\\$/g, (_, t) => tex(t, true));
+        res = res.replace(/\\\\\\[([\\s\\S]*?)\\\\\\]/g, (_, t) => tex(t, true));
+        res = res.replace(/\\$([^\\$\\n\\r]+?)\\$/g, (_, t) => tex(t, false));
+        res = res.replace(/\\\\\\(([\\s\\S]*?)\\\\\\)/g, (_, t) => tex(t, false));
+      }
+      res = esc(res).replace(/\\n/g, '<br>');
+      return res.replace(/\\u0000K(\\d+)\\u0000/g, (_, i) => toks[+i]);
     }
 
     function renderSlide() {
@@ -2320,7 +2357,7 @@
           if (showAns && (q.correctAnswer || '').toUpperCase() === k.toUpperCase()) card.classList.add('is-correct');
           if (showAns && selectedOption === k && (q.correctAnswer || '').toUpperCase() !== k.toUpperCase()) card.classList.add('is-wrong');
           card.onclick = () => { selectedOption = k; renderSlide(); };
-          card.innerHTML = '<div class="opt-key">' + k + '</div><div class="opt-val">' + renderMath(q.options[k]) + '</div>';
+          card.innerHTML = '<div class="opt-key">' + esc(k) + '</div><div class="opt-val">' + renderMath(q.options[k]) + '</div>';
           grid.appendChild(card);
         });
       }
@@ -2363,7 +2400,7 @@
     a.download = `${(ex.title || 'de_thi').replace(/[^a-zA-Z0-9-_]/g, '_')}_TrinhChieu.html`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showToast(`Đã xuất file Slide HTML độc lập cho "${ex.title}"!`);
+    showToast(`Đã xuất file Slide HTML độc lập cho "${escHtml(ex.title)}"!`);
   };
 
   // ==========================================================================
@@ -2484,7 +2521,7 @@
     const curPage = board && typeof board.currentPage === 'function' ? board.currentPage() : 0;
     window.insertQuestionToPage(q, curPage, false);
     window.closeExamPresentation();
-    showToast(`Đã đưa ${q.code || 'câu hỏi'} vào trang bảng viết hiện tại!`);
+    showToast(`Đã đưa ${escHtml(q.code || 'câu hỏi')} vào trang bảng viết hiện tại!`);
   };
 
 
@@ -2532,7 +2569,7 @@
     // Render Options
     let optsHtml = '';
     if (q.options) {
-      const keys = Object.keys(q.options).sort();
+      const keys = Object.keys(q.options).filter(isSafeOptKey).sort();
       optsHtml = keys.map(k => {
         const isSelected = p.selectedOption === k;
         const isCorrect = (q.correctAnswer || '').trim().toUpperCase() === k.toUpperCase();
@@ -2557,7 +2594,7 @@
         <div class="mea-present-explanation-box">
           <div style="font-weight:700;margin-bottom:8px;color:#2dd4bf;display:flex;align-items:center;gap:6px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>
-            LỜI GIẢI CHI TIẾT • ĐÁP ÁN ĐÚNG: ${q.correctAnswer || 'Chưa cập nhật'}
+            LỜI GIẢI CHI TIẾT • ĐÁP ÁN ĐÚNG: ${escHtml(q.correctAnswer || 'Chưa cập nhật')}
           </div>
           <div>${renderMath(q.explanation || 'Chưa có lời giải chi tiết cho câu hỏi này.')}</div>
         </div>
@@ -2567,10 +2604,10 @@
     overlay.innerHTML = `
       <div class="mea-present-header">
         <div class="mea-present-title-group">
-          <span class="mea-present-badge-code">${q.code || ('Câu ' + (p.currentIdx + 1))}</span>
-          <span class="mea-present-exam-name">${exam.title}</span>
-          ${q.level ? `<span class="mea-present-meta-badge">${q.level}</span>` : ''}
-          ${q.topic ? `<span class="mea-present-meta-badge">${q.topic}</span>` : ''}
+          <span class="mea-present-badge-code">${escHtml(q.code || ('Câu ' + (p.currentIdx + 1)))}</span>
+          <span class="mea-present-exam-name">${escHtml(exam.title)}</span>
+          ${q.level ? `<span class="mea-present-meta-badge">${escHtml(q.level)}</span>` : ''}
+          ${q.topic ? `<span class="mea-present-meta-badge">${escHtml(q.topic)}</span>` : ''}
         </div>
 
         <div class="mea-present-header-actions">
@@ -2676,6 +2713,31 @@
   // 24. HỆ THỐNG TRÌNH CHIẾU BÀI GIẢNG HTML TOÀN DIỆN
   // ==========================================
   const STORAGE_KEY_HTML_LESSONS = 'mea_stored_html_lessons';
+  // v931: phần 24 nằm ngoài IIFE phía trên → cần hàm escape riêng (tên duy nhất, tránh trùng biến toàn cục)
+  function __mnLessonEscHtml(str) {
+    return String(str == null ? '' : str).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  // Bài giảng HTML là nội dung không tin cậy (dán / mở tệp ngoài) → chạy trong sandbox origin riêng (opaque):
+  // chỉ cho chạy script. Không allow-same-origin (chặn parent/top, localStorage, cookie, chrome.webview của app),
+  // không allow-popups / allow-forms / allow-modals / allow-top-navigation (bài mẫu không cần).
+  const HTML_LESSON_SANDBOX = 'allow-scripts';
+  // srcdoc kế thừa base URL của trang cha → liên kết neo "#muc" bị phân giải thành "<app>/#muc" và điều hướng
+  // iframe khỏi bài giảng. Shim (chỉ chèn lúc hiển thị, không lưu vào kho) đổi thành cuộn tới mục trong bài.
+  const LESSON_ANCHOR_SHIM = '<script>document.addEventListener("click",function(e){'
+    + 'var a=e.target&&e.target.closest?e.target.closest(\'a[href^="#"]\'):null;if(!a)return;e.preventDefault();'
+    + 'var id="";try{id=decodeURIComponent(a.getAttribute("href").slice(1));}catch(_){}'
+    + 'var t=id?(document.getElementById(id)||document.getElementsByName(id)[0]):null;'
+    + 'if(t)t.scrollIntoView({behavior:"smooth",block:"start"});else if(!id)window.scrollTo({top:0,behavior:"smooth"});'
+    + '},true);<\/script>';
+  function withLessonAnchorShim(html) {
+    const s = String(html || '');
+    const m = /<head\b[^>]*>/i.exec(s) || /<html\b[^>]*>/i.exec(s);
+    if (m) return s.slice(0, m.index + m[0].length) + LESSON_ANCHOR_SHIM + s.slice(m.index + m[0].length);
+    const dt = /^\s*<!doctype[^>]*>/i.exec(s); // giữ doctype ở đầu (tránh Quirks Mode)
+    return dt ? dt[0] + LESSON_ANCHOR_SHIM + s.slice(dt[0].length) : LESSON_ANCHOR_SHIM + s;
+  }
   window.__meaHtmlLessons = [];
   window.__meaActiveHtmlLesson = null;
   window.__meaHtmlAnnotation = {
@@ -2805,14 +2867,14 @@
   // Render Viewer Trình Chiếu HTML
   function renderHtmlPresentationViewer(overlay, lesson) {
     const list = window.__meaHtmlLessons || [];
-    let optionsHtml = list.map(l => `<option value="${l.id}" ${l.id === lesson.id ? 'selected' : ''}>${l.title}</option>`).join('');
+    let optionsHtml = list.map(l => `<option value="${__mnLessonEscHtml(l.id)}" ${l.id === lesson.id ? 'selected' : ''}>${__mnLessonEscHtml(l.title)}</option>`).join('');
 
     overlay.innerHTML = `
       <!-- Top Dock -->
       <div class="mea-html-present-dock">
         <div class="mea-html-present-title">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2"><circle cx="12" cy="12" r="10"></circle><line x1="2" y1="12" x2="22" y2="12"></line><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path></svg>
-          <span title="${lesson.title}">${lesson.title}</span>
+          <span title="${__mnLessonEscHtml(lesson.title)}">${__mnLessonEscHtml(lesson.title)}</span>
         </div>
 
         <div class="mea-html-present-actions">
@@ -2836,7 +2898,7 @@
 
       <!-- Viewport -->
       <div class="mea-html-viewport-wrapper">
-        <iframe id="mea-html-iframe" class="mea-html-iframe"></iframe>
+        <iframe id="mea-html-iframe" class="mea-html-iframe" sandbox="${HTML_LESSON_SANDBOX}" referrerpolicy="no-referrer" title="Bài giảng HTML"></iframe>
         <canvas id="mea-html-annotation-canvas" class="mea-html-annotation-canvas" style="display:none;"></canvas>
 
         <!-- Floating Annotation Palette (Khi bật chú thích) -->
@@ -2853,7 +2915,8 @@
 
     const iframe = document.getElementById('mea-html-iframe');
     if (iframe) {
-      iframe.srcdoc = lesson.htmlContent;
+      iframe.setAttribute('sandbox', HTML_LESSON_SANDBOX); // luôn khóa sandbox trước khi nạp nội dung
+      iframe.srcdoc = withLessonAnchorShim(lesson.htmlContent);
     }
   }
 
@@ -2907,7 +2970,7 @@
 
         // Khởi chạy trình chiếu ngay
         window.startFullHtmlPresentation(newLesson.id);
-        showToast(`Đã nạp và trình chiếu bài giảng "${cleanName}"!`);
+        showToast(`Đã nạp và trình chiếu bài giảng "${__mnLessonEscHtml(cleanName)}"!`);
       };
       reader.readAsText(file);
     };
@@ -3098,9 +3161,9 @@
 
     if (shouldPresent && typeof window.startFullHtmlPresentation === 'function') {
       window.startFullHtmlPresentation(newLesson.id);
-      if (typeof showToast === 'function') showToast(`Đã lưu & mở trình chiếu: "${title}"!`);
+      if (typeof showToast === 'function') showToast(`Đã lưu & mở trình chiếu: "${__mnLessonEscHtml(title)}"!`);
     } else {
-      if (typeof showToast === 'function') showToast(`Đã lưu thành công bài giảng: "${title}" vào kho!`);
+      if (typeof showToast === 'function') showToast(`Đã lưu thành công bài giảng: "${__mnLessonEscHtml(title)}" vào kho!`);
     }
   };
 
@@ -3122,7 +3185,7 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }, 200);
-    showToast(`Đã tải file "${les.title}.html" về máy tính!`);
+    showToast(`Đã tải file "${__mnLessonEscHtml(les.title)}.html" về máy tính!`);
   };
 
   // Lưu bài giảng hiện tại vào kho lưu trữ
@@ -3136,7 +3199,7 @@
       window.__meaHtmlLessons.unshift(les);
     }
     saveStoredHtmlLessons(window.__meaHtmlLessons);
-    showToast(`Đã lưu "${les.title}" vào Kho Lưu Trữ thành công!`);
+    showToast(`Đã lưu "${__mnLessonEscHtml(les.title)}" vào Kho Lưu Trữ thành công!`);
   };
 
   // Xóa bài giảng khỏi kho
@@ -3145,7 +3208,7 @@
     const lesTitle = target ? target.title : 'bài giảng này';
     const ok = await window.meaConfirm({
       title: 'Xóa Bài Giảng HTML',
-      message: `Bạn có chắc chắn muốn xóa bài giảng "${lesTitle}" khỏi Kho Lưu Trữ?`,
+      message: `Bạn có chắc chắn muốn xóa bài giảng "${__mnLessonEscHtml(lesTitle)}" khỏi Kho Lưu Trữ?`,
       confirmText: 'Xác nhận xóa',
       cancelText: 'Hủy bỏ',
       isDanger: true

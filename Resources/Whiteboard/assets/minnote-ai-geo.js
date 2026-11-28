@@ -7794,6 +7794,22 @@ ${prob}`;
       statsEl.innerHTML = '<span class="mn-ag-stat-pill">Dán mã TikZ để kiểm tra nhận diện ràng buộc tự động</span>';
       return;
     }
+    if (window.MinNoteTikzExport && typeof window.MinNoteTikzExport.isGraphTikz === 'function' && window.MinNoteTikzExport.isGraphTikz(code)) {
+      try {
+        const gParsed = window.MinNoteTikzExport.parseTikzToGraph(code);
+        if (gParsed) {
+          const pills = [
+            '<span class="mn-ag-stat-pill ok">📈 Đồ thị hàm số sống</span>',
+            '<span class="mn-ag-stat-pill ok">' + (gParsed.fns || []).filter(f => f.expr).length + ' hàm số</span>',
+            '<span class="mn-ag-stat-pill">' + (gParsed.points || []).length + ' điểm</span>',
+            '<span class="mn-ag-stat-pill">' + (gParsed.areas || []).length + ' miền tích phân' + ((gParsed.ineqs || []).length ? ' · ' + gParsed.ineqs.length + ' miền nghiệm' : '') + '</span>'
+          ];
+          if (gParsed.asymptotes) pills.push('<span class="mn-ag-stat-pill ok">Có tiệm cận</span>');
+          statsEl.innerHTML = pills.join('');
+          return;
+        }
+      } catch {}
+    }
     const K = getKernel();
     const b = getBoard();
     if (!K || typeof K.uC !== 'function') {
@@ -7939,6 +7955,18 @@ ${prob}`;
     setError('');
     setBusy(true);
     try {
+      if (window.MinNoteTikzExport && typeof window.MinNoteTikzExport.isGraphTikz === 'function' && window.MinNoteTikzExport.isGraphTikz(code)) {
+        const gParsed = window.MinNoteTikzExport.parseTikzToGraph(code);
+        if (gParsed && typeof b.insertItem === 'function') {
+          b.insertItem({ ...gParsed, id: K.nt(), type: 'graph', x: 0, y: 0 });
+          closeModal();
+          const fnCnt = (gParsed.fns || []).filter(f => f.expr).length;
+          const ptCnt = (gParsed.points || []).length;
+          const arCnt = (gParsed.areas || []).length;
+          showAppToast('📈 Đã dịch mã TikZ sang Đồ thị sống (' + fnCnt + ' hàm' + (ptCnt ? ' · ' + ptCnt + ' điểm' : '') + (arCnt ? ' · ' + arCnt + ' miền tích phân' : '') + ')', 'success');
+          return;
+        }
+      }
       const appStyle = getAppGeoStyle(b);
       const style = { color: appStyle.color, width: appStyle.width };
       const mkId = () => K.nt();

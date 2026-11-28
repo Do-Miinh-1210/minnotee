@@ -3004,6 +3004,223 @@
     return `\\definecolor{${name}}{HTML}{${m[1].toUpperCase()}}`;
   }
 
+  function snapCleanRationalTex(val, useComma) {
+    if (!Number.isFinite(val)) return '0';
+    if (Math.abs(val) < 1e-7) return '0';
+    const nearInt = Math.round(val);
+    if (Math.abs(val - nearInt) < 1e-6) return String(nearInt);
+    for (const den of [2, 3, 4, 5, 6, 8]) {
+      const num = Math.round(val * den);
+      if (Math.abs(num / den - val) < 1e-6) {
+        const sgn = num < 0 ? '-' : '';
+        return `${sgn}\\dfrac{${Math.abs(num)}}{${den}}`;
+      }
+    }
+    return formatMathNumLabel(val, useComma, 3);
+  }
+
+  function integrateAbsDiffSimpson(ev1, ev2, a, b) {
+    if (!(b > a)) return NaN;
+    const N = 400; // even
+    const h = (b - a) / N;
+    let sum = 0;
+    const valAt = (x) => {
+      const y1 = ev1(x);
+      const y2 = ev2 ? ev2(x) : 0;
+      if (!Number.isFinite(y1) || !Number.isFinite(y2)) return 0;
+      return Math.abs(y1 - y2);
+    };
+    for (let i = 0; i <= N; i++) {
+      const x = a + i * h;
+      const w = (i === 0 || i === N) ? 1 : (i % 2 === 1 ? 4 : 2);
+      sum += w * valAt(x);
+    }
+    return (sum * h) / 3;
+  }
+
+  function parseStandaloneIneq(exprStr) {
+    const raw = String(exprStr || '').trim()
+      .replace(/\u2264/g, '<=')
+      .replace(/\u2265/g, '>=')
+      .replace(/\u2212/g, '-');
+    const m = /^(.*?)(<=|>=|<|>)(.*)$/.exec(raw);
+    if (!m) return null;
+    const lhs = m[1].trim(), op = m[2], rhs = m[3].trim();
+    if (!lhs || !rhs) return null;
+    const strict = op === '<' || op === '>';
+    const isLess = op === '<' || op === '<='; // lhs <= rhs  <=>  lhs - rhs <= 0
+    // Case 1: functional y <= f(x) or y >= f(x)
+    if (/^y$/i.test(lhs) && !/\by\b/i.test(rhs)) {
+      const ast = parseMathExprToAst(rhs);
+      const ev = makeGraphFnEvaluator(rhs);
+      if (ast && ev) {
+        return { kind: 'fn', ast, ev, rhs, less: isLess, strict };
+      }
+    }
+    if (/^y$/i.test(rhs) && !/\by\b/i.test(lhs)) {
+      const ast = parseMathExprToAst(lhs);
+      const ev = makeGraphFnEvaluator(lhs);
+      if (ast && ev) {
+        return { kind: 'fn', ast, ev, rhs: lhs, less: !isLess, strict };
+      }
+    }
+    // Case 2: general linear a*x + b*y + c <= 0 (evaluate at 3 affine points!)
+    const evalXY = (s, xv, yv) => {
+      const sub = s.replace(/\by\b/gi, `(${yv})`);
+      const ast = parseMathExprToAst(sub);
+      return ast ? evalMathAst(ast, xv) : NaN;
+    };
+    const f00 = evalXY(lhs, 0, 0) - evalXY(rhs, 0, 0);
+    const f10 = evalXY(lhs, 1, 0) - evalXY(rhs, 1, 0);
+    const f01 = evalXY(lhs, 0, 1) - evalXY(rhs, 0, 1);
+    const f11 = evalXY(lhs, 1, 1) - evalXY(rhs, 1, 1);
+    const f20 = evalXY(lhs, 2, 0) - evalXY(rhs, 2, 0);
+    if ([f00, f10, f01, f11, f20].every(Number.isFinite)) {
+      const a = f10 - f00;
+      const b = f01 - f00;
+      const c = f00;
+      if (Math.abs((a + b + c) - f11) < 1e-6 && Math.abs((2 * a + c) - f20) < 1e-6 && (Math.abs(a) > 1e-9 || Math.abs(b) > 1e-9)) {
+        // Note: MinNote's qJ uses (less?1:-1)*(a*x+b*y+c) > 0? Wait: lhs <= rhs means a*x+b*y+c <= 0!
+        return { kind: 'linear', a, b, c, less: isLess, strict };
+      }
+    }
+    return null;
+  }
+
+  function clipHalfPlaneRect(a, b, c, isLess, xmin, xmax, ymin, ymax) {
+    // Region satisfies: isLess ? (a*x + b*y + c <= 0) : (a*x + b*y + c >= 0)
+    const insideVal = (pt) => (isLess ? -1 : 1) * (a * pt.x + b * pt.y + c);
+    const rect = [{ x: xmin, y: ymin }, { x: xmax, y: ymin }, { x: xmax, y: ymax }, { x: xmin, y: ymax }];
+    const poly = [];
+    for (let i = 0; i < 4; i++) {
+      const A = rect[i], B = rect[(i + 1) % 4];
+      const vA = insideVal(A), vB = insideVal(B);
+      if (vA >= -1e-9) poly.push(A);
+      if ((vA > 0) !== (vB > 0)) {
+        const t = vA / (vA - vB);
+        poly.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
+      }
+    }
+    let bSeg = null;
+    const xSpan = xmax - xmin, ySpan = ymax - ymin;
+    if (Math.abs(b) * xSpan >= Math.abs(a) * ySpan && Math.abs(b) > 1e-12) {
+      bSeg = [{ x: xmin, y: -(a * xmin + c) / b }, { x: xmax, y: -(a * xmax + c) / b }];
+    } else if (Math.abs(a) > 1e-12) {
+      bSeg = [{ x: -(b * ymin + c) / a, y: ymin }, { x: -(b * ymax + c) / a, y: ymax }];
+    }
+    return { poly: poly.length >= 3 ? poly : null, bSeg };
+  }
+
+  function traceImplicitContours(rawExpr, xmin, xmax, ymin, ymax) {
+    const parts = String(rawExpr || '').split('=');
+    if (parts.length !== 2) return [];
+    const evalXY = (s, xv, yv) => {
+      const sub = s.replace(/\by\b/gi, `(${yv})`);
+      const ast = parseMathExprToAst(sub);
+      return ast ? evalMathAst(ast, xv) : NaN;
+    };
+    // Pre-parse with placeholder token y handled dynamically
+    const lhsRaw = normalizeGraphInputExpr(parts[0]);
+    const rhsRaw = normalizeGraphInputExpr(parts[1]);
+    const makeEval2D = (exprTxt) => {
+      const ast = parseMathExprToAst(exprTxt);
+      if (!ast) return null;
+      const ev = (node, xv, yv) => {
+        if (!node) return NaN;
+        switch (node.type) {
+          case 'num': return Number(node.v);
+          case 'var': {
+            const v = node.v.toLowerCase();
+            if (v === 'x') return xv;
+            if (v === 'y') return yv;
+            if (v === 'pi') return Math.PI;
+            if (v === 'e') return Math.E;
+            return NaN;
+          }
+          case 'group': return ev(node.inner, xv, yv);
+          case 'neg': return -ev(node.arg, xv, yv);
+          case 'bin': {
+            const a = ev(node.left, xv, yv), b = ev(node.right, xv, yv);
+            if (node.op === '+') return a + b;
+            if (node.op === '-') return a - b;
+            if (node.op === '*') return a * b;
+            if (node.op === '/') return Math.abs(b) < 1e-15 ? NaN : a / b;
+            return NaN;
+          }
+          case 'pow': return Math.pow(ev(node.base, xv, yv), ev(node.exp, xv, yv));
+          case 'call': {
+            const u = ev(node.arg, xv, yv);
+            if (node.fn === 'sin') return Math.sin(u);
+            if (node.fn === 'cos') return Math.cos(u);
+            if (node.fn === 'sqrt') return u < 0 ? NaN : Math.sqrt(u);
+            if (node.fn === 'abs') return Math.abs(u);
+            if (node.fn === 'exp') return Math.exp(u);
+            if (node.fn === 'ln') return u <= 0 ? NaN : Math.log(u);
+            return NaN;
+          }
+          default: return NaN;
+        }
+      };
+      return (xv, yv) => ev(ast, xv, yv);
+    };
+    const eL = makeEval2D(lhsRaw), eR = makeEval2D(rhsRaw);
+    if (!eL || !eR) return [];
+    const F = (x, y) => eL(x, y) - eR(x, y);
+    const nx = 64, ny = 64;
+    const dx = (xmax - xmin) / nx, dy = (ymax - ymin) / ny;
+    const grid = new Array(ny + 1);
+    for (let j = 0; j <= ny; j++) {
+      grid[j] = new Float64Array(nx + 1);
+      const y = ymin + j * dy;
+      for (let i = 0; i <= nx; i++) grid[j][i] = F(xmin + i * dx, y);
+    }
+    const segs = [];
+    const interp = (x1, y1, v1, x2, y2, v2) => {
+      const d = v1 - v2;
+      const t = Math.abs(d) < 1e-12 ? 0.5 : Math.max(0, Math.min(1, v1 / d));
+      return { x: x1 + (x2 - x1) * t, y: y1 + (y2 - y1) * t };
+    };
+    for (let j = 0; j < ny; j++) {
+      const y0 = ymin + j * dy, y1 = y0 + dy;
+      for (let i = 0; i < nx; i++) {
+        const x0 = xmin + i * dx, x1 = x0 + dx;
+        const v00 = grid[j][i], v10 = grid[j][i + 1], v11 = grid[j + 1][i + 1], v01 = grid[j + 1][i];
+        if (![v00, v10, v11, v01].every(Number.isFinite)) continue;
+        const pts = [];
+        if ((v00 > 0) !== (v10 > 0)) pts.push(interp(x0, y0, v00, x1, y0, v10));
+        if ((v10 > 0) !== (v11 > 0)) pts.push(interp(x1, y0, v10, x1, y1, v11));
+        if ((v11 > 0) !== (v01 > 0)) pts.push(interp(x1, y1, v11, x0, y1, v01));
+        if ((v01 > 0) !== (v00 > 0)) pts.push(interp(x0, y1, v01, x0, y0, v00));
+        if (pts.length === 2) segs.push([pts[0], pts[1]]);
+        else if (pts.length === 4) { segs.push([pts[0], pts[1]], [pts[2], pts[3]]); }
+      }
+    }
+    // Chain segments into polylines
+    const used = new Uint8Array(segs.length);
+    const eps = 0.05 * Math.hypot(dx, dy);
+    const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) <= eps;
+    const chains = [];
+    for (let i = 0; i < segs.length; i++) {
+      if (used[i]) continue;
+      used[i] = 1;
+      const chain = [segs[i][0], segs[i][1]];
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (let k = 0; k < segs.length; k++) {
+          if (used[k]) continue;
+          const [a, b] = segs[k];
+          if (near(chain[chain.length - 1], a)) { chain.push(b); used[k] = 1; grew = true; }
+          else if (near(chain[chain.length - 1], b)) { chain.push(a); used[k] = 1; grew = true; }
+          else if (near(chain[0], b)) { chain.unshift(a); used[k] = 1; grew = true; }
+          else if (near(chain[0], a)) { chain.unshift(b); used[k] = 1; grew = true; }
+        }
+      }
+      if (chain.length >= 4) chains.push(chain);
+    }
+    return chains;
+  }
+
   function extractTargetGraph(graphArg) {
     if (graphArg && Array.isArray(graphArg.fns) && Number.isFinite(Number(graphArg.xmin)) && Number.isFinite(Number(graphArg.xmax))) {
       return graphArg;
@@ -3064,14 +3281,31 @@
     const xAxisLbl = (g.xName && g.xName.trim()) ? g.xName.trim() : 'x';
     const yAxisLbl = (g.yName && g.yName.trim()) ? g.yName.trim() : 'y';
 
-    // Compute clean auto scale (Rule 9: width 4–10 cm, use scale=...)
+    // Compute faithful scale / xscale & yscale (Rule 9: 4–10 cm width, preserving non-equal aspect ratio when !g.equal!)
     let scaleVal = null;
+    let xscaleVal = null;
+    let yscaleVal = null;
     if (o.scaleMode === 'auto') {
-      const domSpan = Math.max(xSpan, ySpan);
-      if (domSpan > 9.5) {
-        scaleVal = Math.max(0.35, Math.min(0.95, Math.round((7.2 / domSpan) * 20) / 20));
-      } else if (domSpan < 3.6) {
-        scaleVal = Math.min(1.6, Math.round((5.0 / domSpan) * 20) / 20);
+      const hasBox = !g.equal && Number(g.w) > 40 && Number(g.h) > 40;
+      const boxAspect = hasBox ? (Number(g.w) / Number(g.h)) : (xSpan / ySpan);
+      const unitRatio = (xSpan / ySpan) / Math.max(0.25, Math.min(4, boxAspect)); // >1 means y unit is taller than x unit
+      if (hasBox && (unitRatio > 1.18 || unitRatio < 0.85)) {
+        const targetW = Math.max(5.5, Math.min(8.5, 7.2));
+        const targetH = Math.max(4.0, Math.min(8.0, targetW / Math.max(0.55, Math.min(2.2, boxAspect))));
+        xscaleVal = Math.max(0.25, Math.min(2.0, Math.round((targetW / xSpan) * 20) / 20));
+        yscaleVal = Math.max(0.25, Math.min(2.0, Math.round((targetH / ySpan) * 20) / 20));
+        if (Math.abs(xscaleVal - yscaleVal) < 0.06) {
+          scaleVal = Math.abs(xscaleVal - 1) > 0.04 ? xscaleVal : null;
+          xscaleVal = null;
+          yscaleVal = null;
+        }
+      } else {
+        const domSpan = Math.max(xSpan, ySpan);
+        if (domSpan > 9.5) {
+          scaleVal = Math.max(0.35, Math.min(0.95, Math.round((7.2 / domSpan) * 20) / 20));
+        } else if (domSpan < 3.6) {
+          scaleVal = Math.min(1.6, Math.round((5.0 / domSpan) * 20) / 20);
+        }
       }
     } else if (o.scaleMode && o.scaleMode !== '1') {
       const parsedScale = Number(o.scaleMode);
@@ -3079,6 +3313,8 @@
         scaleVal = parsedScale;
       }
     }
+    const cmPerX = xscaleVal || scaleVal || 1;
+    const cmPerY = yscaleVal || scaleVal || 1;
 
     // Prepare functions with safe PGF alphabetic identifiers
     const usedFnNames = new Set();
@@ -3134,6 +3370,7 @@
         effXmax,
         effYmin,
         effYmax,
+        hasYLim: Number.isFinite(lYmin) || Number.isFinite(lYmax),
         hasLim: !!(Number.isFinite(lXmin) || Number.isFinite(lXmax) || Number.isFinite(lYmin) || Number.isFinite(lYmax)),
         color: fnObj.color || '#2563eb'
       };
@@ -3164,7 +3401,8 @@
       if (!pt || pt.hidden) return null;
       const px = evalGraphNumber(pt.x);
       let py = NaN;
-      if (Number.isInteger(pt.fn) && pt.fn >= 0 && fnByIdx.has(pt.fn)) {
+      const onFn = Number.isInteger(pt.fn) && pt.fn >= 0 && fnByIdx.has(pt.fn);
+      if (onFn) {
         const fe = fnByIdx.get(pt.fn);
         if (fe && fe.ev && Number.isFinite(px)) py = fe.ev(px);
       } else {
@@ -3172,9 +3410,9 @@
       }
       if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
       const xRaw = String(pt.x || '').trim();
-      const yRaw = (Number.isInteger(pt.fn) && pt.fn >= 0) ? '' : String(pt.y || '').trim();
-      const xTex = xRaw && /[a-zA-Z/√π]/.test(xRaw) ? exprStrToLatex(xRaw, useComma) : formatMathNumLabel(px, useComma, 3);
-      const yTex = yRaw && /[a-zA-Z/√π]/.test(yRaw) ? exprStrToLatex(yRaw, useComma) : formatMathNumLabel(py, useComma, 3);
+      const yRaw = onFn ? '' : String(pt.y || '').trim();
+      const xTex = xRaw && /[a-zA-Z/√π]/.test(xRaw) ? exprStrToLatex(xRaw, useComma) : snapCleanRationalTex(px, useComma);
+      const yTex = yRaw && /[a-zA-Z/√π]/.test(yRaw) ? exprStrToLatex(yRaw, useComma) : snapCleanRationalTex(py, useComma);
       return {
         idx,
         pt,
@@ -3186,7 +3424,7 @@
         guides: !!pt.guides,
         coords: !!pt.coords,
         hideLabel: !!pt.hideLabel,
-        color: pt.color || (pt.fn >= 0 && fnByIdx.has(pt.fn) ? fnByIdx.get(pt.fn).color : '#0f172a')
+        color: pt.color || (onFn ? fnByIdx.get(pt.fn).color : '#0f172a')
       };
     }).filter(Boolean);
 
@@ -3200,6 +3438,26 @@
       let b0 = evalGraphNumber(ar.b);
       if (!Number.isFinite(a0) || !Number.isFinite(b0) || Math.abs(b0 - a0) < 1e-6) return null;
       if (a0 > b0) { const tmp = a0; a0 = b0; b0 = tmp; }
+      const areaVal = integrateAbsDiffSimpson(fe1.ev, fe2 ? fe2.ev : null, a0, b0);
+      // Area-weighted centroid so $S \approx ...$ sits squarely inside the shaded region (matching t9)
+      let wSum = 0, cxSum = 0, cySum = 0;
+      const cSteps = 40;
+      for (let ci = 0; ci <= cSteps; ci++) {
+        const cx0 = a0 + ((b0 - a0) * ci) / cSteps;
+        const y1c = fe1.ev(cx0);
+        const y2c = fe2 ? fe2.ev(cx0) : 0;
+        if (!Number.isFinite(y1c) || !Number.isFinite(y2c)) continue;
+        const c1 = Math.max(ymin, Math.min(ymax, y1c));
+        const c2 = Math.max(ymin, Math.min(ymax, y2c));
+        const wt = Math.abs(c1 - c2);
+        if (wt > 1e-6) {
+          wSum += wt;
+          cxSum += cx0 * wt;
+          cySum += 0.5 * (c1 + c2) * wt;
+        }
+      }
+      const midX = wSum > 1e-6 ? cxSum / wSum : 0.5 * (a0 + b0);
+      const midY = wSum > 1e-6 ? cySum / wSum : 0;
       return {
         idx,
         ar,
@@ -3207,6 +3465,9 @@
         fe2: fe2 && fe2.kind === 'explicit' ? fe2 : null,
         a: a0,
         b: b0,
+        fillMode: ar.fill || '', // '' | 'hatch' | 'cross'
+        areaVal,
+        centroid: { x: midX, y: midY },
         aTex: ar.a && /[a-zA-Z/√π]/.test(String(ar.a)) ? exprStrToLatex(ar.a, useComma) : formatMathNumLabel(a0, useComma, 3),
         bTex: ar.b && /[a-zA-Z/√π]/.test(String(ar.b)) ? exprStrToLatex(ar.b, useComma) : formatMathNumLabel(b0, useComma, 3),
         color: ar.color || fe1.color
@@ -3225,34 +3486,29 @@
       return { p1, p2, label: String(vc.label || '').trim(), color: vc.color || '#2563eb' };
     }).filter(Boolean);
 
-    // Collect valid linear inequalities (half-planes)
+    // Collect valid inequalities (both linear half-planes AND functional y <= f(x) / y >= f(x)!)
     const ineqEntries = (g.ineqs || []).map((iq) => {
       if (!iq || !iq.expr) return null;
-      const gk = typeof window !== 'undefined' ? window.__mnGraphKernel : null;
-      let parsed = null;
-      if (gk && typeof gk.parseIneq === 'function') {
-        try {
-          const r = gk.parseIneq(iq.expr);
-          if (r && !(r instanceof Error) && Number.isFinite(r.a) && Number.isFinite(r.b) && Number.isFinite(r.c)) parsed = r;
-        } catch (_) {}
+      const parsed = parseStandaloneIneq(iq.expr);
+      if (parsed && parsed.kind === 'linear') {
+        const clipped = clipHalfPlaneRect(parsed.a, parsed.b, parsed.c, parsed.less, xmin, xmax, ymin, ymax);
+        if (!clipped.poly) return null;
+        return { kind: 'linear', iq, strict: parsed.strict, poly: clipped.poly, bSeg: clipped.bSeg, color: iq.color || '#2563eb' };
       }
-      if (!parsed) return null;
-      // Clip rectangle [xmin,xmax] x [ymin,ymax] against half-plane
-      const sgn = parsed.less ? 1 : -1;
-      const fVal = (pt) => sgn * (parsed.a * pt.x + parsed.b * pt.y + parsed.c);
-      const rect = [{ x: xmin, y: ymin }, { x: xmax, y: ymin }, { x: xmax, y: ymax }, { x: xmin, y: ymax }];
-      const poly = [];
-      for (let i = 0; i < 4; i++) {
-        const A = rect[i], B = rect[(i + 1) % 4];
-        const vA = fVal(A), vB = fVal(B);
-        if (vA >= -1e-9) poly.push(A);
-        if ((vA > 0) !== (vB > 0)) {
-          const t = vA / (vA - vB);
-          poly.push({ x: A.x + (B.x - A.x) * t, y: A.y + (B.y - A.y) * t });
-        }
+      if (parsed && parsed.kind === 'fn') {
+        const branches = computeSafePlotBranches(parsed.ev, xmin, xmax, ymin, ymax);
+        if (!branches.length) return null;
+        return {
+          kind: 'fn',
+          iq,
+          strict: parsed.strict,
+          less: parsed.less,
+          pgfBody: astToPgfExpr(parsed.ast, o.engine),
+          branches,
+          color: iq.color || '#2563eb'
+        };
       }
-      if (poly.length < 3) return null;
-      return { iq, parsed, poly, color: iq.color || '#2563eb' };
+      return null;
     }).filter(Boolean);
 
     // =========================================================================
@@ -3282,27 +3538,65 @@
         'ylabel style={below left}'
       ];
       if (o.showGrid) axOpts.push('grid=major', 'grid style={gray!20, line width=0.3pt}');
-      if (g.stepX && Number(g.stepX) > 0) axOpts.push(`xtick distance=${fmtNum(Number(g.stepX), 3)}`);
-      if (g.stepY && Number(g.stepY) > 0) axOpts.push(`ytick distance=${fmtNum(Number(g.stepY), 3)}`);
-      if (!o.showTicks) axOpts.push('xtick=\\empty', 'ytick=\\empty');
+      if (o.showTicks) {
+        const sxP = g.stepX && Number(g.stepX) > 0 ? Number(g.stepX) : niceGraphTickStep(xSpan, 7);
+        const syP = g.stepY && Number(g.stepY) > 0 ? Number(g.stepY) : niceGraphTickStep(ySpan, 7);
+        const xts = [];
+        for (let xv = Math.ceil((xmin + 0.35 * sxP) / sxP) * sxP; xv <= xmax - 0.55 * sxP; xv += sxP) {
+          if (Math.abs(xv) >= 0.25 * sxP) xts.push(fmtNum(xv, 3));
+        }
+        const yts = [];
+        for (let yv = Math.ceil((ymin + 0.35 * syP) / syP) * syP; yv <= ymax - 0.55 * syP; yv += syP) {
+          if (Math.abs(yv) >= 0.25 * syP) yts.push(fmtNum(yv, 3));
+        }
+        if (xts.length) axOpts.push(`xtick={${xts.join(',')}}`);
+        if (yts.length) axOpts.push(`ytick={${yts.join(',')}}`);
+      } else {
+        axOpts.push('xtick=\\empty', 'ytick=\\empty');
+      }
       if (g.equal) axOpts.push('axis equal image');
       if (scaleVal) axOpts.push(`scale=${fmtNum(scaleVal, 2)}`);
       pLines.push(`\\begin{axis}[${axOpts.join(', ')}]`);
       if (xmin < 0 && xmax > 0 && ymin < 0 && ymax > 0) {
         pLines.push('\\node[below left] at (axis cs:0,0) {$O$};');
       }
-      // Areas
-      const hDist = areaEntries.length >= 3 ? '5pt' : '4pt';
-      areaEntries.forEach((ae, k) => {
+      // Inequalities (Layer 1)
+      const hDist = (areaEntries.length + ineqEntries.length) >= 3 ? '5pt' : '4pt';
+      ineqEntries.forEach((ie, k) => {
         const ang = GRAPH_HATCH_ANGLES[k % GRAPH_HATCH_ANGLES.length];
-        const fillOpt = o.hatchAreas
+        const fStyle = o.hatchAreas
+          ? `pattern={Lines[angle=${ang}, distance=${hDist}, line width=0.3pt]}, pattern color=gray!60`
+          : 'gray!15';
+        if (ie.kind === 'linear') {
+          const coords = ie.poly.map((p) => `(axis cs:${fmtNum(p.x, 3)},${fmtNum(p.y, 3)})`).join(' -- ') + ' -- cycle';
+          pLines.push(`\\fill[${fStyle}] ${coords};`);
+          if (ie.bSeg) {
+            const ds = ie.strict ? 'dashed, ' : '';
+            pLines.push(`\\draw[${ds}line width=0.6pt] (axis cs:${fmtNum(ie.bSeg[0].x, 3)},${fmtNum(ie.bSeg[0].y, 3)}) -- (axis cs:${fmtNum(ie.bSeg[1].x, 3)},${fmtNum(ie.bSeg[1].y, 3)});`);
+          }
+        }
+      });
+      // Areas (1-curve via \closedcycle, 2-curve via pgfplots fillbetween name path!)
+      areaEntries.forEach((ae, k) => {
+        const ang = GRAPH_HATCH_ANGLES[(k + ineqEntries.length) % GRAPH_HATCH_ANGLES.length];
+        const useHatch = o.hatchAreas || ae.fillMode === 'hatch' || ae.fillMode === 'cross';
+        const fillOpt = useHatch
           ? `pattern={Lines[angle=${ang}, distance=${hDist}, line width=0.3pt]}, pattern color=gray!70`
           : (o.useColors && colorMap.has(ae.fe1.idx) ? `${colorMap.get(ae.fe1.idx)}, opacity=0.22` : 'gray!20');
         const aS = fmtNum(ae.a, 3), bS = fmtNum(ae.b, 3);
         if (ae.fe2) {
-          pLines.push(`\\addplot[${fillOpt}, draw=none, domain=${aS}:${bS}, samples=${o.samples}, smooth] {${ae.fe1.pgfBody}} \\closedcycle;`);
+          const pA = `mnAreaA${k}`, pB = `mnAreaB${k}`;
+          pLines.push(`\\addplot[draw=none, name path=${pA}, domain=${aS}:${bS}, samples=${o.samples}, smooth] {${ae.fe1.pgfBody}};`);
+          pLines.push(`\\addplot[draw=none, name path=${pB}, domain=${aS}:${bS}, samples=${o.samples}, smooth] {${ae.fe2.pgfBody}};`);
+          pLines.push(`\\addplot[${fillOpt}] fill between[of=${pA} and ${pB}];`);
         } else {
-          pLines.push(`\\addplot[${fillOpt}, draw=none, domain=${aS}:${bS}, samples=${o.samples}, smooth] {${ae.fe1.pgfBody}} \\closedcycle;`);
+          const pA = `mnAreaA${k}`, pZero = `mnAxisX${k}`;
+          pLines.push(`\\addplot[draw=none, name path=${pA}, domain=${aS}:${bS}, samples=${o.samples}, smooth] {${ae.fe1.pgfBody}};`);
+          pLines.push(`\\path[name path=${pZero}] (axis cs:${aS},0) -- (axis cs:${bS},0);`);
+          pLines.push(`\\addplot[${fillOpt}] fill between[of=${pA} and ${pZero}];`);
+        }
+        if (g.areaValues !== false && Number.isFinite(ae.areaVal)) {
+          pLines.push(`\\node[fill=white, fill opacity=0.78, text opacity=1, inner sep=1pt] at (axis cs:${fmtNum(ae.centroid.x, 3)},${fmtNum(ae.centroid.y, 3)}) {$S\\approx ${formatMathNumLabel(ae.areaVal, useComma, 3)}$};`);
         }
       });
       // Asymptotes
@@ -3328,7 +3622,7 @@
           }
         }
       }
-      // Points & Guides
+      // Points & Guides & Vectors
       for (const pe of ptEntries) {
         if (pe.guides) {
           pLines.push(`\\draw[dashed, line width=0.4pt] (axis cs:${fmtNum(pe.x, 3)},0) -- (axis cs:${fmtNum(pe.x, 3)},${fmtNum(pe.y, 3)}) -- (axis cs:0,${fmtNum(pe.y, 3)});`);
@@ -3340,6 +3634,10 @@
             : pe.label;
           pLines.push(`\\node[above right] at (axis cs:${fmtNum(pe.x, 3)},${fmtNum(pe.y, 3)}) {$${txt}$};`);
         }
+      }
+      for (const vc of vecEntries) {
+        const lblPart = vc.label ? ` node[pos=0.5, sloped, above]{$\\vec{${vc.label}}$}` : '';
+        pLines.push(`\\draw[-Stealth, line width=0.6pt] (axis cs:${fmtNum(vc.p1.x, 3)},${fmtNum(vc.p1.y, 3)}) -- (axis cs:${fmtNum(vc.p2.x, 3)},${fmtNum(vc.p2.y, 3)})${lblPart};`);
       }
       pLines.push('\\end{axis}');
       pLines.push('\\end{tikzpicture}');
@@ -3367,7 +3665,11 @@
     declParts.push(`ymax=${fmtNum(ymax, 3)};`);
 
     const headerOpts = ['line join=round', 'every node/.style={font=\\normalsize}'];
-    if (scaleVal) headerOpts.push(`scale=${fmtNum(scaleVal, 2)}`);
+    if (xscaleVal && yscaleVal) {
+      headerOpts.push(`xscale=${fmtNum(xscaleVal, 2)}`, `yscale=${fmtNum(yscaleVal, 2)}`);
+    } else if (scaleVal) {
+      headerOpts.push(`scale=${fmtNum(scaleVal, 2)}`);
+    }
     headerOpts.push(`declare function={${declParts.join(' ')}}`);
     lines.push(`\\begin{tikzpicture}[${headerOpts.join(', ')}]`);
 
@@ -3397,23 +3699,35 @@
 
       for (const ie of ineqEntries) {
         const ang = GRAPH_HATCH_ANGLES[regionIdx++ % GRAPH_HATCH_ANGLES.length];
-        const polyPath = ie.poly.map((p) => `(${fmtNum(p.x, 3)},${fmtNum(p.y, 3)})`).join(' -- ') + ' -- cycle';
         const fStyle = o.hatchAreas
           ? `pattern={Lines[angle=${ang}, distance=${hatchDist}, line width=0.3pt]}, pattern color=gray!60`
           : 'gray!15';
-        lines.push(`\\fill[${fStyle}] ${polyPath};`);
+        if (ie.kind === 'linear') {
+          const polyPath = ie.poly.map((p) => `(${fmtNum(p.x, 3)},${fmtNum(p.y, 3)})`).join(' -- ') + ' -- cycle';
+          lines.push(`\\fill[${fStyle}] ${polyPath};`);
+        } else if (ie.kind === 'fn') {
+          const edgeY = ie.less ? 'ymin' : 'ymax';
+          for (const [bA, bB] of ie.branches) {
+            const aS = fmtNum(bA, 3), bS = fmtNum(bB, 3);
+            lines.push(`\\fill[${fStyle}] (${aS},${edgeY}) -- plot[domain=${aS}:${bS}, samples=${o.samples}, smooth] (\\x,{${ie.pgfBody}}) -- (${bS},${edgeY}) -- cycle;`);
+          }
+        }
       }
 
       for (const ae of areaEntries) {
         const ang = GRAPH_HATCH_ANGLES[regionIdx++ % GRAPH_HATCH_ANGLES.length];
         const aS = fmtNum(ae.a, 3), bS = fmtNum(ae.b, 3);
-        const fStyle = o.hatchAreas
+        const useHatch = o.hatchAreas || ae.fillMode === 'hatch' || ae.fillMode === 'cross';
+        const fStyle = useHatch
           ? `pattern={Lines[angle=${ang}, distance=${hatchDist}, line width=0.3pt]}, pattern color=gray!70`
           : (o.useColors && colorMap.has(ae.fe1.idx) ? `${colorMap.get(ae.fe1.idx)}, opacity=0.22` : 'gray!20');
-        if (ae.fe2) {
-          lines.push(`\\fill[${fStyle}] plot[domain=${aS}:${bS}, samples=${o.samples}, smooth] (\\x,{${ae.fe1.pgfName}(\\x)}) -- plot[domain=${bS}:${aS}, samples=${o.samples}, smooth] (\\x,{${ae.fe2.pgfName}(\\x)}) -- cycle;`);
-        } else {
-          lines.push(`\\fill[${fStyle}] (${aS},0) -- plot[domain=${aS}:${bS}, samples=${o.samples}, smooth] (\\x,{${ae.fe1.pgfName}(\\x)}) -- (${bS},0) -- cycle;`);
+        const fillPath = ae.fe2
+          ? `plot[domain=${aS}:${bS}, samples=${o.samples}, smooth] (\\x,{${ae.fe1.pgfName}(\\x)}) -- plot[domain=${bS}:${aS}, samples=${o.samples}, smooth] (\\x,{${ae.fe2.pgfName}(\\x)}) -- cycle`
+          : `(${aS},0) -- plot[domain=${aS}:${bS}, samples=${o.samples}, smooth] (\\x,{${ae.fe1.pgfName}(\\x)}) -- (${bS},0) -- cycle`;
+        lines.push(`\\fill[${fStyle}] ${fillPath};`);
+        if (ae.fillMode === 'cross') {
+          const ang2 = (ang + 90) % 180 || 135;
+          lines.push(`\\fill[pattern={Lines[angle=${ang2}, distance=${hatchDist}, line width=0.3pt]}, pattern color=gray!70] ${fillPath};`);
         }
       }
       lines.push('\\end{scope}');
@@ -3422,49 +3736,53 @@
     // LAYER 2: Dashed Projection Guides + Integral Bound Guides (Sample 3 & Sample 6)
     const guideSegs = [];
     const guideFootDots = [];
-    const axisLabelsX = []; // { x, side: 'below'|'above', tex }
-    const axisLabelsY = []; // { y, side: 'left'|'right', tex }
+    const axisLabelsX = []; // { x, side: 'below'|'above', tex, priority }
+    const axisLabelsY = []; // { y, side: 'left'|'right', tex, priority }
     const dotCoords = [];   // { x, y }
+    const clampY = (yv) => Math.max(ymin, Math.min(ymax, yv));
 
     const pushDotUniq = (x, y) => {
       if (!dotCoords.some((d) => Math.hypot(d.x - x, d.y - y) < 1e-3)) {
         dotCoords.push({ x, y });
       }
     };
-    const pushXLabelUniq = (x, side, tex) => {
-      if (Math.abs(x) < 1e-3) return;
-      if (x <= xmin + 0.03 * xSpan || x >= xmax - 0.06 * xSpan) return;
-      if (!axisLabelsX.some((it) => Math.abs(it.x - x) < 0.03 * xSpan)) {
-        axisLabelsX.push({ x, side, tex });
-      }
-    };
-    const pushYLabelUniq = (y, side, tex) => {
-      if (Math.abs(y) < 1e-3) return;
-      if (y <= ymin + 0.03 * ySpan || y >= ymax - 0.06 * ySpan) return;
-      if (!axisLabelsY.some((it) => Math.abs(it.y - y) < 0.03 * ySpan)) {
-        axisLabelsY.push({ y, side, tex });
-      }
-    };
+    const hasOrigin = !g.hideAxes && xmin <= 0 && xmax >= 0 && ymin <= 0 && ymax >= 0;
+    const isTooCloseToOriginX = (x) => hasOrigin && (x < 0 ? (Math.abs(x) * cmPerX < 0.58) : (Math.abs(x) * cmPerX < 0.34));
+    const isTooCloseToOriginY = (y) => hasOrigin && (y < 0 ? (Math.abs(y) * cmPerY < 0.50) : (Math.abs(y) * cmPerY < 0.34));
 
-    // Integral bound guides (Sample 6: dashed vertical drop from (a,0) to (a,{f(a)}) and (b,0) to (b,{f(b)}))
-    for (const ae of areaEntries) {
-      for (const [bv, bTex] of [[ae.a, ae.aTex], [ae.b, ae.bTex]]) {
-        const y1 = ae.fe1.ev(bv);
-        const y2 = ae.fe2 ? ae.fe2.ev(bv) : 0;
-        if (Math.abs(bv) > 1e-3 && bv >= xmin && bv <= xmax) {
-          pushDotUniq(bv, 0);
-          const avgY = Number.isFinite(y1) ? y1 : 0;
-          pushXLabelUniq(bv, avgY >= 0 ? 'below' : 'above', bTex);
-          if (Number.isFinite(y1) && Math.abs(y1 - y2) > 1e-2) {
-            const bS = fmtNum(bv, 3);
-            const fromExpr = ae.fe2 ? `(${bS},{${ae.fe2.pgfName}(${bS})})` : `(${bS},0)`;
-            guideSegs.push(`${fromExpr} -- (${bS},{${ae.fe1.pgfName}(${bS})})`);
-          }
+    const pushXLabelUniq = (x, side, tex, priority) => {
+      if (Math.abs(x) < 1e-3) return;
+      if (x <= xmin + 0.03 * xSpan || x >= xmax - 0.05 * xSpan) return;
+      if ((priority || 0) < 2 && isTooCloseToOriginX(x)) return;
+      const conflict = axisLabelsX.find((it) => Math.abs(it.x - x) * cmPerX < 0.48);
+      if (!conflict) {
+        axisLabelsX.push({ x, side, tex, priority: priority || 1 });
+      } else if ((priority || 1) > conflict.priority) {
+        // Flip lower-priority label or replace if almost identical coordinate
+        if (Math.abs(conflict.x - x) * cmPerX < 0.14) {
+          conflict.x = x; conflict.side = side; conflict.tex = tex; conflict.priority = priority || 1;
+        } else if (conflict.side === side && (side === 'below' || side === 'above')) {
+          axisLabelsX.push({ x, side: side === 'below' ? 'above' : 'below', tex, priority: priority || 1 });
         }
       }
-    }
+    };
+    const pushYLabelUniq = (y, side, tex, priority) => {
+      if (Math.abs(y) < 1e-3) return;
+      if (y <= ymin + 0.03 * ySpan || y >= ymax - 0.05 * ySpan) return;
+      if ((priority || 0) < 2 && isTooCloseToOriginY(y)) return;
+      const conflict = axisLabelsY.find((it) => Math.abs(it.y - y) * cmPerY < 0.44);
+      if (!conflict) {
+        axisLabelsY.push({ y, side, tex, priority: priority || 1 });
+      } else if ((priority || 1) > conflict.priority) {
+        if (Math.abs(conflict.y - y) * cmPerY < 0.14) {
+          conflict.y = y; conflict.side = side; conflict.tex = tex; conflict.priority = priority || 1;
+        } else if (conflict.side === side && (side === 'left' || side === 'right')) {
+          axisLabelsY.push({ y, side: side === 'left' ? 'right' : 'left', tex, priority: priority || 1 });
+        }
+      }
+    };
 
-    // Point dots & projection guides (Sample 3: opposite-side labels so they NEVER touch dashed lines!)
+    // Point dots & projection guides FIRST (priority=3 so exact point labels like \sqrt{2} win!)
     for (const pe of ptEntries) {
       if (pe.x < xmin - 1e-3 || pe.x > xmax + 1e-3 || pe.y < ymin - 1e-3 || pe.y > ymax + 1e-3) continue;
       pushDotUniq(pe.x, pe.y);
@@ -3475,16 +3793,40 @@
         if (!onX && !onY) {
           guideSegs.push(`(${xs},0) -- (${xs},${ys}) -- (0,${ys})`);
           guideFootDots.push({ x: pe.x, y: 0 }, { x: 0, y: pe.y });
-          pushXLabelUniq(pe.x, pe.y >= 0 ? 'below' : 'above', pe.xTex);
-          pushYLabelUniq(pe.y, pe.x <= 0 ? 'right' : 'left', pe.yTex);
+          pushXLabelUniq(pe.x, pe.y >= 0 ? 'below' : 'above', pe.xTex, 3);
+          pushYLabelUniq(pe.y, pe.x <= 0 ? 'right' : 'left', pe.yTex, 3);
         } else if (onX && !onY) {
-          pushXLabelUniq(pe.x, 'below', pe.xTex);
+          pushXLabelUniq(pe.x, 'below', pe.xTex, 3);
         } else if (onY && !onX) {
-          pushYLabelUniq(pe.y, 'left', pe.yTex);
+          pushYLabelUniq(pe.y, 'left', pe.yTex, 3);
         }
       }
     }
     for (const fd of guideFootDots) pushDotUniq(fd.x, fd.y);
+
+    // Integral bound guides (Sample 6: dashed vertical drop clamped strictly within [ymin, ymax]!)
+    for (const ae of areaEntries) {
+      for (const [bv, bTex] of [[ae.a, ae.aTex], [ae.b, ae.bTex]]) {
+        const y1 = ae.fe1.ev(bv);
+        const y2 = ae.fe2 ? ae.fe2.ev(bv) : 0;
+        if (Math.abs(bv) > 1e-3 && bv >= xmin && bv <= xmax) {
+          pushDotUniq(bv, 0);
+          const avgY = Number.isFinite(y1) ? y1 : 0;
+          pushXLabelUniq(bv, avgY >= 0 ? 'below' : 'above', bTex, 2);
+          if (Number.isFinite(y1) && Math.abs(y1 - y2) > 1e-2) {
+            const bS = fmtNum(bv, 3);
+            const cy1 = clampY(y1), cy2 = clampY(y2);
+            const useExact1 = Math.abs(cy1 - y1) < 1e-6;
+            const useExact2 = !ae.fe2 || Math.abs(cy2 - y2) < 1e-6;
+            const fromExpr = ae.fe2
+              ? (useExact2 ? `(${bS},{${ae.fe2.pgfName}(${bS})})` : `(${bS},${fmtNum(cy2, 3)})`)
+              : `(${bS},0)`;
+            const toExpr = useExact1 ? `(${bS},{${ae.fe1.pgfName}(${bS})})` : `(${bS},${fmtNum(cy1, 3)})`;
+            guideSegs.push(`${fromExpr} -- ${toExpr}`);
+          }
+        }
+      }
+    }
 
     // Axes & Origin (Rule 4.7)
     if (!g.hideAxes) {
@@ -3505,8 +3847,9 @@
       lines.push(`\\draw[dashed, line width=0.4pt] ${guideSegs.join(' ')};`);
     }
 
-    // LAYER 3: Scoped Clip — Asymptotes FIRST (dashed 0.6pt), THEN Curves (0.6pt smooth samples=150)
-    const hasScopedContent = asymEntries.length > 0 || fnEntries.length > 0;
+    // LAYER 3: Scoped Clip — Asymptotes FIRST (dashed 0.6pt), THEN Inequality Boundaries & Curves (0.6pt smooth samples=150)
+    const asymEqNodes = [];
+    const hasScopedContent = asymEntries.length > 0 || fnEntries.length > 0 || ineqEntries.length > 0;
     if (hasScopedContent) {
       lines.push('\\begin{scope}');
       lines.push('\\clip (xmin,ymin) rectangle (xmax,ymax);');
@@ -3514,24 +3857,75 @@
       // Asymptotes (Rule 4.7: AFTER \clip, BEFORE curves!)
       if (asymEntries.length) {
         const asymPaths = [];
+        const evalClosestFn = (xv) => {
+          let bestY = NaN, bestDist = Infinity;
+          for (const fe of fnEntries) {
+            if (fe.kind !== 'explicit' || !fe.ev) continue;
+            const yv = fe.ev(xv);
+            if (Number.isFinite(yv) && yv >= ymin && yv <= ymax && Math.abs(yv) < bestDist) {
+              bestDist = Math.abs(yv); bestY = yv;
+            }
+          }
+          return bestY;
+        };
         for (const asy of asymEntries) {
           const a0 = asy.a;
           if (a0.k === 'v') {
             const xs = fmtNum(a0.x, 3);
             asymPaths.push(`(${xs},ymin) -- (${xs},ymax)`);
-            pushXLabelUniq(a0.x, 'below right', formatMathNumLabel(a0.x, useComma, 3));
+            pushXLabelUniq(a0.x, 'below right', formatMathNumLabel(a0.x, useComma, 3), 2);
+            if (g.asymptoteEqs) {
+              const ly = ymax - 0.11 * ySpan;
+              // Pick the empty side of x = c near top of frame (away from curve!)
+              const yL = evalClosestFn(a0.x - 0.08 * xSpan);
+              const yR = evalClosestFn(a0.x + 0.08 * xSpan);
+              const distL = Number.isFinite(yL) ? Math.abs(yL - ly) : 99;
+              const distR = Number.isFinite(yR) ? Math.abs(yR - ly) : 99;
+              const side = (distL > distR && (a0.x - xmin) * cmPerX > 1.4) ? 'left' : 'right';
+              asymEqNodes.push({ x: a0.x, y: ly, side, tex: `x=${formatMathNumLabel(a0.x, useComma, 3)}` });
+            }
           } else if (a0.k === 'h') {
             const ys = fmtNum(a0.y, 3);
             asymPaths.push(`(xmin,${ys}) -- (xmax,${ys})`);
-            pushYLabelUniq(a0.y, 'above left', formatMathNumLabel(a0.y, useComma, 3));
+            pushYLabelUniq(a0.y, 'above left', formatMathNumLabel(a0.y, useComma, 3), 2);
+            if (g.asymptoteEqs) {
+              const lx = xmax - 0.16 * xSpan;
+              const yCurve = evalClosestFn(lx);
+              // Place y = d on the OPPOSITE side from the approaching curve!
+              const side = (Number.isFinite(yCurve) && yCurve > a0.y) ? 'below' : 'above';
+              asymEqNodes.push({ x: lx, y: a0.y, side, tex: `y=${formatMathNumLabel(a0.y, useComma, 3)}` });
+            }
           } else if (a0.k === 's') {
             const yL = a0.a * xmin + a0.b;
             const yR = a0.a * xmax + a0.b;
             asymPaths.push(`(xmin,${fmtNum(yL, 3)}) -- (xmax,${fmtNum(yR, 3)})`);
+            if (g.asymptoteEqs) {
+              const mx = xmax - 0.24 * xSpan;
+              const my = a0.a * mx + a0.b;
+              if (my >= ymin + 0.1 * ySpan && my <= ymax - 0.1 * ySpan) {
+                const yCurve = evalClosestFn(mx);
+                const side = (Number.isFinite(yCurve) && yCurve > my) ? 'below right' : 'above left';
+                const aS = Math.abs(a0.a - 1) < 1e-6 ? '' : (Math.abs(a0.a + 1) < 1e-6 ? '-' : formatMathNumLabel(a0.a, useComma, 2));
+                const bPart = Math.abs(a0.b) < 1e-6 ? '' : (a0.b > 0 ? `+${formatMathNumLabel(a0.b, useComma, 2)}` : `-${formatMathNumLabel(Math.abs(a0.b), useComma, 2)}`);
+                asymEqNodes.push({ x: mx, y: my, side, tex: `y=${aS}x${bPart}` });
+              }
+            }
           }
         }
         if (asymPaths.length) {
           lines.push(`\\draw[dashed, line width=0.6pt] ${asymPaths.join(' ')};`);
+        }
+      }
+
+      // Inequality boundary lines/curves
+      for (const ie of ineqEntries) {
+        const dashOpt = ie.strict ? ', dashed' : '';
+        if (ie.kind === 'linear' && ie.bSeg) {
+          lines.push(`\\draw[line width=0.6pt${dashOpt}] (${fmtNum(ie.bSeg[0].x, 3)},${fmtNum(ie.bSeg[0].y, 3)}) -- (${fmtNum(ie.bSeg[1].x, 3)},${fmtNum(ie.bSeg[1].y, 3)});`);
+        } else if (ie.kind === 'fn') {
+          for (const [bA, bB] of ie.branches) {
+            lines.push(`\\draw[line width=0.6pt${dashOpt}, smooth, samples=${o.samples}, domain=${fmtNum(bA, 3)}:${fmtNum(bB, 3)}] plot (\\x,{${ie.pgfBody}});`);
+          }
         }
       }
 
@@ -3548,15 +3942,37 @@
           continue;
         }
         if (fe.kind === 'implicit') {
-          // Exact circle shortcut: x^2 + y^2 = r^2 or (x-a)^2 + (y-b)^2 = r^2
-          const cM = /^\s*(?:\(\s*x\s*([+-]\s*[\d.]+)\s*\)|x)\s*\^\s*2\s*\+\s*(?:\(\s*y\s*([+-]\s*[\d.]+)\s*\)|y)\s*\^\s*2\s*=\s*([\d.]+)\s*$/i.exec(normalizeGraphInputExpr(fe.rawExpr));
+          const normImp = normalizeGraphInputExpr(fe.rawExpr);
+          // 1. Exact circle: (x-a)^2 + (y-b)^2 = r^2
+          const cM = /^\s*(?:\(\s*x\s*([+-]\s*[\d.]+)\s*\)|x)\s*\^\s*2\s*\+\s*(?:\(\s*y\s*([+-]\s*[\d.]+)\s*\)|y)\s*\^\s*2\s*=\s*([\d.]+)\s*$/i.exec(normImp);
           if (cM) {
             const cx = cM[1] ? -Number(cM[1].replace(/\s+/g, '')) : 0;
             const cy = cM[2] ? -Number(cM[2].replace(/\s+/g, '')) : 0;
             const rad = Math.sqrt(Math.max(0, Number(cM[3])));
             if (rad > 0) {
               lines.push(`\\draw[line width=0.6pt${dashOpt}${colOpt}${opOpt}] (${fmtNum(cx, 3)},${fmtNum(cy, 3)}) circle[radius=${fmtNum(rad, 3)}];`);
+              continue;
             }
+          }
+          // 2. Exact ellipse: (x-h)^2/A + (y-k)^2/B = 1
+          const eM = /^\s*(?:\(\s*x\s*([+-]\s*[\d.]+)\s*\)|x)\s*\^\s*2\s*\/\s*([\d.]+)\s*\+\s*(?:\(\s*y\s*([+-]\s*[\d.]+)\s*\)|y)\s*\^\s*2\s*\/\s*([\d.]+)\s*=\s*1\s*$/i.exec(normImp);
+          if (eM) {
+            const cx = eM[1] ? -Number(eM[1].replace(/\s+/g, '')) : 0;
+            const rx = Math.sqrt(Math.max(0, Number(eM[2])));
+            const cy = eM[3] ? -Number(eM[3].replace(/\s+/g, '')) : 0;
+            const ry = Math.sqrt(Math.max(0, Number(eM[4])));
+            if (rx > 0 && ry > 0) {
+              lines.push(`\\draw[line width=0.6pt${dashOpt}${colOpt}${opOpt}] (${fmtNum(cx, 3)},${fmtNum(cy, 3)}) ellipse (${fmtNum(rx, 3)} and ${fmtNum(ry, 3)});`);
+              continue;
+            }
+          }
+          // 3. General implicit curve via marching squares contour polylines
+          const contours = traceImplicitContours(fe.rawExpr, xmin, xmax, ymin, ymax);
+          for (const chain of contours) {
+            const stepDec = Math.max(1, Math.floor(chain.length / 80));
+            const sampled = chain.filter((_, k) => k === 0 || k === chain.length - 1 || k % stepDec === 0);
+            const coords = sampled.map((p) => `(${fmtNum(p.x, 3)},${fmtNum(p.y, 3)})`).join(' ');
+            lines.push(`\\draw[line width=0.6pt${dashOpt}${colOpt}${opOpt}] plot[smooth] coordinates {${coords}};`);
           }
           continue;
         }
@@ -3566,11 +3982,17 @@
           // Rule 4.7: curve equation label provided as comment so teacher can uncomment anytime
           lines.push(`% ${markPost}`);
         }
+        if (fe.hasYLim) {
+          lines.push('\\begin{scope}');
+          lines.push(`\\clip (${fmtNum(fe.effXmin, 3)},${fmtNum(fe.effYmin, 3)}) rectangle (${fmtNum(fe.effXmax, 3)},${fmtNum(fe.effYmax, 3)});`);
+        }
         fe.branches.forEach(([bA, bB]) => {
           lines.push(`\\draw[line width=0.6pt${dashOpt}${colOpt}${opOpt}, smooth, samples=${o.samples}, domain=${fmtNum(bA, 3)}:${fmtNum(bB, 3)}] plot (\\x,{${fe.pgfName}(\\x)});`);
         });
+        if (fe.hasYLim) {
+          lines.push('\\end{scope}');
+        }
         if (o.showEqLabels && !fe.fnObj.hideLabel && fe.branches.length) {
-          // Pick a clean visible point on the rightmost branch well inside the viewport (immune to PGF decoration overflow!)
           let bestPt = null;
           for (let bi = fe.branches.length - 1; bi >= 0 && !bestPt; bi--) {
             const [bA, bB] = fe.branches[bi];
@@ -3595,6 +4017,10 @@
         const eqParts = eqLabelNodes.map((n) => `(${fmtNum(n.x, 3)},${fmtNum(n.y, 3)}) node[${n.side}${n.colOpt}]{$${n.eqTex}$}`);
         lines.push(`\\path ${eqParts.join(' ')};`);
       }
+      if (asymEqNodes.length) {
+        const asyParts = asymEqNodes.map((n) => `(${fmtNum(n.x, 3)},${fmtNum(n.y, 3)}) node[${n.side}, fill=white, fill opacity=0.82, text opacity=1, inner sep=1pt]{$${n.tex}$}`);
+        lines.push(`\\path ${asyParts.join(' ')};`);
+      }
     }
 
     // LAYER 4: Solid Graph Dots (\fill circle (1pt)) & Vectors (Rule 4.6, Sample 3 & 6)
@@ -3610,7 +4036,7 @@
       lines.push(`\\draw[-Stealth, line width=0.6pt] (${fmtNum(vc.p1.x, 3)},${fmtNum(vc.p1.y, 3)}) -- (${fmtNum(vc.p2.x, 3)},${fmtNum(vc.p2.y, 3)})${lblPart};`);
     }
 
-    // LAYER 5: Axis Labels, Optional Regular Ticks & Point Labels (Rule 4.6, 4.7, T12, T15, T29)
+    // LAYER 5: Axis Labels, Optional Regular Ticks (with physical-cm anti-collision near O & guides!), Point & Area Labels
     const tickMarks = [];
     if (o.showTicks && !g.hideAxes) {
       const sx = g.stepX && Number(g.stepX) > 0 ? Number(g.stepX) : niceGraphTickStep(xSpan, 7);
@@ -3618,19 +4044,31 @@
       if (ymin <= 0 && ymax >= 0 && xSpan / sx <= 30) {
         for (let xv = Math.ceil((xmin + 0.35 * sx) / sx) * sx; xv <= xmax - 0.55 * sx; xv += sx) {
           if (Math.abs(xv) < 0.25 * sx) continue;
-          if (axisLabelsX.some((it) => Math.abs(it.x - xv) < 0.38 * sx)) continue;
           const xs = fmtNum(xv, 3);
+          const nearExisting = axisLabelsX.some((it) => {
+            const minCm = /\\d?frac|\\sqrt/.test(it.tex) ? 0.74 : 0.58;
+            return Math.abs(it.x - xv) * cmPerX < minCm || Math.abs(it.x - xv) < 0.36 * sx;
+          });
+          const nearOrigin = isTooCloseToOriginX(xv);
           tickMarks.push(`(${xs}, 2pt) -- (${xs}, -2pt)`);
-          axisLabelsX.push({ x: xv, side: 'below', tex: formatMathNumLabel(xv, useComma, 3) });
+          if (!nearExisting && !nearOrigin) {
+            axisLabelsX.push({ x: xv, side: 'below', tex: formatMathNumLabel(xv, useComma, 3), priority: 0 });
+          }
         }
       }
       if (xmin <= 0 && xmax >= 0 && ySpan / sy <= 30) {
         for (let yv = Math.ceil((ymin + 0.35 * sy) / sy) * sy; yv <= ymax - 0.55 * sy; yv += sy) {
           if (Math.abs(yv) < 0.25 * sy) continue;
-          if (axisLabelsY.some((it) => Math.abs(it.y - yv) < 0.38 * sy)) continue;
           const ys = fmtNum(yv, 3);
+          const nearExisting = axisLabelsY.some((it) => {
+            const minCm = /\\d?frac/.test(it.tex) ? 0.88 : 0.56;
+            return Math.abs(it.y - yv) * cmPerY < minCm || Math.abs(it.y - yv) < 0.36 * sy;
+          });
+          const nearOrigin = isTooCloseToOriginY(yv);
           tickMarks.push(`(2pt, ${ys}) -- (-2pt, ${ys})`);
-          axisLabelsY.push({ y: yv, side: 'left', tex: formatMathNumLabel(yv, useComma, 3) });
+          if (!nearExisting && !nearOrigin) {
+            axisLabelsY.push({ y: yv, side: 'left', tex: formatMathNumLabel(yv, useComma, 3), priority: 0 });
+          }
         }
       }
     }
@@ -3660,13 +4098,57 @@
       const txt = pe.coords
         ? `${pe.label ? pe.label : ''}(${pe.xTex};\\,${pe.yTex})`
         : pe.label;
-      // Pick clean corner away from guide lines toward origin
       const deg = (pe.x >= 0 && pe.y >= 0) ? 45 : (pe.x < 0 && pe.y >= 0 ? 135 : (pe.x < 0 && pe.y < 0 ? 225 : 315));
       const radPt = pe.coords ? 12 : 9;
       ptNodeParts.push(`(${fmtNum(pe.x, 3)},${fmtNum(pe.y, 3)}) node[shift={(${deg}:${radPt}pt)}]{$${txt}$}`);
     }
     if (ptNodeParts.length) {
       lines.push(`\\path ${ptNodeParts.join(' ')};`);
+    }
+
+    // Optional integral area value labels ($S \approx ...$) placed at the widest unobstructed interior spot!
+    if (g.areaValues !== false && areaEntries.length) {
+      // Build list of occupied label anchor boxes in physical cm (origin, axis labels, points)
+      const busyPtsCm = [];
+      if (hasOrigin) busyPtsCm.push({ x: -0.35, y: -0.32, rx: 0.55, ry: 0.42 });
+      for (const lx of axisLabelsX) busyPtsCm.push({ x: lx.x * cmPerX, y: (lx.side === 'above' ? 0.36 : -0.36), rx: 0.72, ry: 0.42 });
+      for (const ly of axisLabelsY) busyPtsCm.push({ x: (ly.side === 'right' ? 0.68 : -0.68), y: ly.y * cmPerY, rx: 0.92, ry: 0.48 });
+      for (const pe of ptEntries) busyPtsCm.push({ x: pe.x * cmPerX, y: pe.y * cmPerY, rx: 0.55, ry: 0.45 });
+
+      const areaNodes = [];
+      for (const ae of areaEntries) {
+        if (!Number.isFinite(ae.areaVal)) continue;
+        let best = { x: ae.centroid.x, y: ae.centroid.y, score: -1e9 };
+        for (let fi = 1; fi <= 15; fi++) {
+          const cx = ae.a + ((ae.b - ae.a) * (0.12 + 0.76 * (fi / 16)));
+          const y1 = ae.fe1.ev(cx);
+          const y2 = ae.fe2 ? ae.fe2.ev(cx) : 0;
+          if (!Number.isFinite(y1) || !Number.isFinite(y2)) continue;
+          const lo = Math.max(ymin + 0.08 * ySpan, Math.min(y1, y2));
+          const hi = Math.min(ymax - 0.08 * ySpan, Math.max(y1, y2));
+          const gapCm = (hi - lo) * cmPerY;
+          if (gapCm < 0.30) continue;
+          for (const vr of [0.26, 0.38, 0.5, 0.62, 0.74]) {
+            const cy = lo + (hi - lo) * vr;
+            const pxCm = cx * cmPerX, pyCm = cy * cmPerY;
+            let minBusyNorm = 99;
+            for (const bp of busyPtsCm) {
+              const dNorm = Math.hypot((pxCm - bp.x) / bp.rx, (pyCm - bp.y) / bp.ry);
+              if (dNorm < minBusyNorm) minBusyNorm = dNorm;
+            }
+            // Heavy penalty if overlapping any existing label box (dNorm < 1.05)!
+            const overlapPen = minBusyNorm < 1.05 ? (1.05 - minBusyNorm) * 6.0 : 0;
+            const axisPen = (Math.abs(pyCm) < 0.28 ? 0.55 : 0) + (Math.abs(pxCm) < 0.35 ? 0.3 : 0);
+            const wallClearCm = Math.min(cy - lo, hi - cy) * cmPerY;
+            const score = Math.min(minBusyNorm, 1.8) * 2.5 + Math.min(wallClearCm, 0.7) * 1.4 - overlapPen - axisPen;
+            if (score > best.score) best = { x: cx, y: cy, score };
+          }
+        }
+        if (best.x >= xmin && best.x <= xmax && best.y >= ymin && best.y <= ymax) {
+          areaNodes.push(`(${fmtNum(best.x, 3)},${fmtNum(best.y, 3)}) node[fill=white, fill opacity=0.85, text opacity=1, inner sep=1pt]{$S\\approx ${formatMathNumLabel(ae.areaVal, useComma, 3)}$}`);
+        }
+      }
+      if (areaNodes.length) lines.push(`\\path ${areaNodes.join(' ')};`);
     }
 
     lines.push('\\end{tikzpicture}');
@@ -3679,10 +4161,1051 @@
         points: ptEntries.length,
         areas: areaEntries.length,
         asymptotes: asymEntries.length,
-        scale: scaleVal || 1,
+        scale: xscaleVal ? `${xscaleVal}/${yscaleVal}` : (scaleVal || 1),
         engine: 'tikz'
       },
       validation
+    };
+  }
+
+  // ============================================================================
+  // 6C. TIKZ-TO-MINNOTE GRAPH PARSER (Bidirectional Round-Trip: TikZ -> Graph!)
+  // ============================================================================
+  const TIKZ_NAMED_COLORS = {
+    red: '#dc2626', blue: '#2563eb', green: '#16a34a', orange: '#ea580c',
+    purple: '#7c3aed', violet: '#7c3aed', magenta: '#db2777', cyan: '#0891b2',
+    teal: '#0d9488', brown: '#92400e', olive: '#65a30d', pink: '#ec4899',
+    yellow: '#ca8a04', black: '#0f172a', gray: '#64748b', darkgray: '#334155'
+  };
+  const GRAPH_IMPORT_PALETTE = ['#2563eb', '#dc2626', '#16a34a', '#7c3aed', '#ea580c', '#0891b2', '#db2777'];
+
+  function resolveTikzColor(token, colorDefs) {
+    const t = String(token || '').trim();
+    if (!t) return null;
+    if (colorDefs && colorDefs.has(t)) return colorDefs.get(t);
+    const base = t.split('!')[0].trim().toLowerCase();
+    if (colorDefs && colorDefs.has(base)) return colorDefs.get(base);
+    if (TIKZ_NAMED_COLORS[base]) return TIKZ_NAMED_COLORS[base];
+    return null;
+  }
+
+  function findMatchingDelim(str, openIdx, openCh, closeCh) {
+    let depth = 0;
+    for (let i = openIdx; i < str.length; i++) {
+      if (str[i] === '\\' && i + 1 < str.length) { i++; continue; }
+      if (str[i] === openCh) depth++;
+      else if (str[i] === closeCh) {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  }
+
+  function splitTopLevelCommas(str, sep) {
+    const chSep = sep || ',';
+    const out = [];
+    let cur = '', d1 = 0, d2 = 0, d3 = 0;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str[i];
+      if (ch === '\\' && i + 1 < str.length) { cur += ch + str[++i]; continue; }
+      if (ch === '{') d1++; else if (ch === '}') d1--;
+      else if (ch === '[') d2++; else if (ch === ']') d2--;
+      else if (ch === '(') d3++; else if (ch === ')') d3--;
+      if (ch === chSep && d1 === 0 && d2 === 0 && d3 === 0) {
+        out.push(cur.trim());
+        cur = '';
+      } else {
+        cur += ch;
+      }
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+
+  function parseKvOptions(optStr) {
+    const map = new Map();
+    const flags = [];
+    for (const part of splitTopLevelCommas(optStr || '', ',')) {
+      if (!part) continue;
+      let eq = -1, d1 = 0, d2 = 0, d3 = 0;
+      for (let i = 0; i < part.length; i++) {
+        const ch = part[i];
+        if (ch === '{') d1++; else if (ch === '}') d1--;
+        else if (ch === '[') d2++; else if (ch === ']') d2--;
+        else if (ch === '(') d3++; else if (ch === ')') d3--;
+        else if (ch === '=' && d1 === 0 && d2 === 0 && d3 === 0) { eq = i; break; }
+      }
+      if (eq >= 0) {
+        const k = part.slice(0, eq).trim();
+        let v = part.slice(eq + 1).trim();
+        if (v.startsWith('{') && v.endsWith('}') && findMatchingDelim(v, 0, '{', '}') === v.length - 1) {
+          v = v.slice(1, -1).trim();
+        }
+        map.set(k, v);
+      } else {
+        flags.push(part);
+        map.set(part, '');
+      }
+    }
+    return { map, flags };
+  }
+
+  function pgfExprToMinNoteExpr(rawPgf, fnDefs, scalarMap) {
+    let s = String(rawPgf || '').trim();
+    if (!s) return '';
+    // Strip outer braces { ... }
+    while (s.startsWith('{') && s.endsWith('}') && findMatchingDelim(s, 0, '{', '}') === s.length - 1) {
+      s = s.slice(1, -1).trim();
+    }
+    // Replace \x with x
+    s = s.replace(/\\x\b/g, 'x');
+    // Substitute user-declared functions f(arg) recursively (up to 3 passes)
+    if (fnDefs && fnDefs.size) {
+      for (let pass = 0; pass < 3; pass++) {
+        let changed = false;
+        for (const [fname, fbody] of fnDefs.entries()) {
+          const re = new RegExp(`\\b${fname}\\s*\\(`, 'g');
+          let m;
+          while ((m = re.exec(s)) !== null) {
+            const openP = m.index + m[0].length - 1;
+            const closeP = findMatchingDelim(s, openP, '(', ')');
+            if (closeP < 0) break;
+            const argStr = s.slice(openP + 1, closeP).trim();
+            const subBody = fbody.replace(/\\x\b/g, 'x').replace(/\bx\b/g, argStr === 'x' ? 'x' : `(${argStr})`);
+            s = s.slice(0, m.index) + `(${subBody})` + s.slice(closeP + 1);
+            changed = true;
+            break;
+          }
+          if (changed) break;
+        }
+        if (!changed) break;
+      }
+    }
+    // Substitute scalar constants (except reserved math names)
+    if (scalarMap && scalarMap.size) {
+      for (const [k, v] of scalarMap.entries()) {
+        if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(k) || PGF_RESERVED_FN_NAMES.has(k.toLowerCase())) continue;
+        s = s.replace(new RegExp(`\\b${k}\\b`, 'g'), String(v));
+      }
+    }
+    // Unwrap PGF-specific constructs back to clean MinNote syntax:
+    // 1. cbrt: (sign(u)*pow(abs(u),1/3)) -> cbrt(u)
+    s = s.replace(/\(\s*sign\s*\(([^()]+)\)\s*\*\s*pow\s*\(\s*abs\s*\(\1\)\s*,\s*1\s*\/\s*3\s*\)\s*\)/g, 'cbrt($1)');
+    // 2. log_b: (ln(u)/ln(b)) -> log_b(u)
+    s = s.replace(/\(\s*ln\s*\(([^()]+)\)\s*\/\s*ln\s*\(([0-9]+(?:\.[0-9]+)?)\)\s*\)/g, 'log_$2($1)');
+    // 3. log10(u) -> log(u)
+    s = s.replace(/\blog10\s*\(/g, 'log(');
+    // 4. rad(asin(u)) -> arcsin(u), etc.
+    s = s.replace(/\brad\s*\(\s*asin\s*\(([^()]+)\)\s*\)/g, 'arcsin($1)');
+    s = s.replace(/\brad\s*\(\s*acos\s*\(([^()]+)\)\s*\)/g, 'arccos($1)');
+    s = s.replace(/\brad\s*\(\s*atan\s*\(([^()]+)\)\s*\)/g, 'arctan($1)');
+    // 5. cot: (1/tan((u) r)) -> cot(u)
+    s = s.replace(/\(\s*1\s*\/\s*tan\s*\(\s*(?:\(([^()]+)\)|([^()]+))\s+r\s*\)\s*\)/g, (_, a, b) => `cot(${(a || b).trim()})`);
+    // 6. PGFPlots deg(...): sin(deg(u)) -> sin(u)
+    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*deg\s*\(([^()]+)\)\s*\)/g, '$1($2)');
+    // 7. TikZ radian suffix r: sin((u) r) or sin(x r) -> sin(u) / sin(x)
+    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*\(([^()]+)\)\s+r\s*\)/g, '$1($2)');
+    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*([^()]+?)\s+r\s*\)/g, '$1($2)');
+    // 8. pow(a, b) -> (a)^(b)
+    s = s.replace(/\bpow\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)/g, '($1)^($2)');
+    // 9. Clean redundant parentheses around bare x before ^ : (x)^2 -> x^2
+    s = s.replace(/\(\s*x\s*\)\s*\^/g, 'x^');
+    // 10. Clean outer parens if wrapping entire expr
+    while (s.startsWith('(') && s.endsWith(')') && findMatchingDelim(s, 0, '(', ')') === s.length - 1) {
+      s = s.slice(1, -1).trim();
+    }
+    // 11. Light readability formatting: 3*x -> 3x (keep * between numbers or before parens/fn)
+    s = s.replace(/(\d)\*x\b/g, '$1x');
+    s = s.replace(/\s+/g, ' ').trim();
+    return s;
+  }
+
+  function latexMathToMinNoteExpr(rawTex) {
+    let s = String(rawTex || '').trim();
+    s = s.replace(/^\$+|\$+$/g, '').trim();
+    s = s.replace(/\\left|\\right|\\,|\\;|\\!/g, '');
+    s = s.replace(/\{,\}/g, '.');
+    // Convert \dfrac{a}{b} / \frac{a}{b}
+    let guard = 0;
+    while (/\\d?frac\s*\{/.test(s) && guard++ < 8) {
+      const m = /\\d?frac\s*\{/.exec(s);
+      const aOpen = m.index + m[0].length - 1;
+      const aClose = findMatchingDelim(s, aOpen, '{', '}');
+      if (aClose < 0) break;
+      const bOpen = s.indexOf('{', aClose + 1);
+      if (bOpen < 0) break;
+      const bClose = findMatchingDelim(s, bOpen, '{', '}');
+      if (bClose < 0) break;
+      const num = s.slice(aOpen + 1, aClose).trim();
+      const den = s.slice(bOpen + 1, bClose).trim();
+      const nWrap = /[+-]/.test(num) ? `(${num})` : num;
+      const dWrap = /[+-/*]/.test(den) ? `(${den})` : den;
+      s = s.slice(0, m.index) + `${nWrap}/${dWrap}` + s.slice(bClose + 1);
+    }
+    s = s.replace(/\\sqrt\[3\]\{([^}]+)\}/g, 'cbrt($1)');
+    s = s.replace(/\\sqrt\{([^}]+)\}/g, 'sqrt($1)');
+    s = s.replace(/\\pi\b/g, 'pi');
+    s = s.replace(/\\cdot/g, '*');
+    s = s.replace(/\u2212/g, '-');
+    return s.trim();
+  }
+
+  function isGraphTikz(rawCode) {
+    const src = String(rawCode || '').trim();
+    if (!src) return false;
+    // Strip comment lines
+    const uncommented = src.split(/\r?\n/).filter((l) => !l.trim().startsWith('%')).join('\n');
+    if (/\\begin\s*\{(axis|semilogxaxis|semilogyaxis|loglogaxis)\}/i.test(uncommented)) return true;
+    if (/\\addplot\b/.test(uncommented)) return true;
+    if (/\bplot\s*(?:\[[^\]]*\])?\s*\(\s*\\x\s*,/.test(uncommented)) return true;
+    if (/declare\s+function\s*=\s*\{[^}]*[a-zA-Z]+\s*\(\s*\\x\s*\)\s*=/.test(uncommented)) return true;
+    // Coordinate plane graph with implicit curves (circle/ellipse/vertical line) or linear inequalities
+    if (/declare\s+function\s*=\s*\{[^}]*\bxmin\s*=[^}]*\bxmax\s*=[^}]*\bymin\s*=[^}]*\bymax\s*=/i.test(uncommented)) return true;
+    if (/\(\s*xmin\s*,\s*0\s*\)\s*--\s*\(\s*xmax\s*,\s*0\s*\)/.test(uncommented) && /\(\s*0\s*,\s*ymin\s*\)\s*--\s*\(\s*0\s*,\s*ymax\s*\)/.test(uncommented)) return true;
+    return false;
+  }
+
+  function parseTikzToGraph(rawCode) {
+    const raw = String(rawCode || '').trim();
+    if (!isGraphTikz(raw)) return null;
+
+    // Remove pure comment lines (keep inline code intact)
+    const noComments = raw.split(/\r?\n/).map((line) => {
+      let out = '';
+      for (let i = 0; i < line.length; i++) {
+        if (line[i] === '\\' && i + 1 < line.length) { out += line[i] + line[++i]; continue; }
+        if (line[i] === '%') break;
+        out += line[i];
+      }
+      return out;
+    }).join('\n');
+
+    const colorDefs = new Map();
+    const fnDefs = new Map();     // name -> raw PGF body
+    const scalarMap = new Map();  // name -> number
+    const evalScalar = (expr) => {
+      let s = String(expr || '').trim();
+      while (s.startsWith('{') && s.endsWith('}') && findMatchingDelim(s, 0, '{', '}') === s.length - 1) {
+        s = s.slice(1, -1).trim();
+      }
+      for (const [k, v] of scalarMap.entries()) {
+        if (/^[a-zA-Z][a-zA-Z0-9_]*$/.test(k)) {
+          s = s.replace(new RegExp(`\\b${k}\\b`, 'g'), `(${v})`);
+        }
+      }
+      // Also support evaluating declared functions at numeric constants like f(2)
+      for (const [fn, fb] of fnDefs.entries()) {
+        const re = new RegExp(`\\b${fn}\\s*\\(([^()]+)\\)`, 'g');
+        s = s.replace(re, (_, arg) => {
+          const xv = evalGraphNumber(arg);
+          const ev = makeGraphFnEvaluator(pgfExprToMinNoteExpr(fb, fnDefs, scalarMap));
+          return (ev && Number.isFinite(xv)) ? `(${ev(xv)})` : 'NaN';
+        });
+      }
+      return evalGraphNumber(s);
+    };
+
+    // 1. Parse \definecolor{name}{HTML|rgb|RGB}{val}
+    const dcRe = /\\definecolor\s*\{([^}]+)\}\s*\{([^}]+)\}\s*\{([^}]+)\}/g;
+    let dcM;
+    while ((dcM = dcRe.exec(noComments)) !== null) {
+      const cname = dcM[1].trim(), model = dcM[2].trim().toLowerCase(), val = dcM[3].trim();
+      if (model === 'html' && /^[0-9a-f]{6}$/i.test(val)) {
+        colorDefs.set(cname, '#' + val.toLowerCase());
+      } else if (model === 'rgb') {
+        const parts = val.split(',').map(Number);
+        if (parts.length === 3 && parts.every(Number.isFinite)) {
+          const mul = dcM[2].trim() === 'RGB' ? 1 : 255;
+          const hx = parts.map((v) => Math.max(0, Math.min(255, Math.round(v * mul))).toString(16).padStart(2, '0')).join('');
+          colorDefs.set(cname, '#' + hx);
+        }
+      }
+    }
+
+    // 2. Parse \begin{tikzpicture}[opts] & declare function={...}
+    let scale = 1, xscale = 1, yscale = 1;
+    const parseDeclareFunction = (declBody) => {
+      for (const chunk of String(declBody || '').split(';')) {
+        const trimmed = chunk.trim();
+        if (!trimmed) continue;
+        const fm = /^([a-zA-Z][a-zA-Z0-9_]*)\s*\(\s*\\x\s*\)\s*=\s*(.+)$/.exec(trimmed);
+        if (fm) {
+          fnDefs.set(fm[1].trim(), fm[2].trim());
+          continue;
+        }
+        const sm = /^([a-zA-Z][a-zA-Z0-9_]*)\s*=\s*(.+)$/.exec(trimmed);
+        if (sm) {
+          const val = evalScalar(sm[2].trim());
+          if (Number.isFinite(val)) scalarMap.set(sm[1].trim(), val);
+        }
+      }
+    };
+
+    const tpStart = /\\begin\s*\{tikzpicture\}\s*/.exec(noComments);
+    if (tpStart) {
+      const idxAfter = tpStart.index + tpStart[0].length;
+      if (noComments[idxAfter] === '[') {
+        const closeB = findMatchingDelim(noComments, idxAfter, '[', ']');
+        if (closeB > idxAfter) {
+          const kv = parseKvOptions(noComments.slice(idxAfter + 1, closeB));
+          if (kv.map.has('declare function')) parseDeclareFunction(kv.map.get('declare function'));
+          if (kv.map.has('scale')) { const v = Number(kv.map.get('scale')); if (v > 0) scale = v; }
+          if (kv.map.has('xscale')) { const v = Number(kv.map.get('xscale')); if (v > 0) xscale = v; }
+          if (kv.map.has('yscale')) { const v = Number(kv.map.get('yscale')); if (v > 0) yscale = v; }
+        }
+      }
+    }
+    // Also support \tikzset{declare function={...}}
+    const tsRe = /declare\s+function\s*=\s*\{/g;
+    let tsM;
+    while ((tsM = tsRe.exec(noComments)) !== null) {
+      const openB = tsM.index + tsM[0].length - 1;
+      const closeB = findMatchingDelim(noComments, openB, '{', '}');
+      if (closeB > openB) parseDeclareFunction(noComments.slice(openB + 1, closeB));
+    }
+
+    let xmin = scalarMap.has('xmin') ? scalarMap.get('xmin') : NaN;
+    let xmax = scalarMap.has('xmax') ? scalarMap.get('xmax') : NaN;
+    let ymin = scalarMap.has('ymin') ? scalarMap.get('ymin') : NaN;
+    let ymax = scalarMap.has('ymax') ? scalarMap.get('ymax') : NaN;
+    let xName = '', yName = '';
+    let grid = false, stepX, stepY, equal = false, hideCoords = false, hideAxes = false;
+    let comma = /\{,\}/.test(noComments);
+    let asymptotes = false, asymptoteEqs = false, areaValue = false;
+
+    const isPgfplots = /\\begin\s*\{(axis|semilogxaxis|semilogyaxis|loglogaxis)\}/i.test(noComments);
+
+    // 3. Parse \begin{axis}[...] if PGFPlots
+    if (isPgfplots) {
+      const axM = /\\begin\s*\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}\s*/i.exec(noComments);
+      if (axM) {
+        const after = axM.index + axM[0].length;
+        if (noComments[after] === '[') {
+          const closeB = findMatchingDelim(noComments, after, '[', ']');
+          if (closeB > after) {
+            const kv = parseKvOptions(noComments.slice(after + 1, closeB));
+            if (kv.map.has('xmin')) xmin = evalScalar(kv.map.get('xmin'));
+            if (kv.map.has('xmax')) xmax = evalScalar(kv.map.get('xmax'));
+            if (kv.map.has('ymin')) ymin = evalScalar(kv.map.get('ymin'));
+            if (kv.map.has('ymax')) ymax = evalScalar(kv.map.get('ymax'));
+            if (kv.map.has('xlabel')) xName = kv.map.get('xlabel').replace(/^\$+|\$+$/g, '').trim();
+            if (kv.map.has('ylabel')) yName = kv.map.get('ylabel').replace(/^\$+|\$+$/g, '').trim();
+            if (kv.map.has('grid') && kv.map.get('grid') !== 'none') grid = true;
+            if (kv.map.has('xtick distance')) { const v = evalScalar(kv.map.get('xtick distance')); if (v > 0) stepX = v; }
+            if (kv.map.has('ytick distance')) { const v = evalScalar(kv.map.get('ytick distance')); if (v > 0) stepY = v; }
+            if (kv.map.has('xtick') && /\\empty/.test(kv.map.get('xtick'))) hideCoords = true;
+            if (kv.map.has('axis equal') || kv.map.has('axis equal image')) equal = true;
+            if (kv.map.has('scale')) { const v = Number(kv.map.get('scale')); if (v > 0) scale = v; }
+          }
+        }
+      }
+    }
+
+    // 4. Parse \clip (x0,y0) rectangle (x1,y1) for bounds fallback
+    const clipM = /\\clip\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)\s*rectangle\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)/.exec(noComments);
+    if (clipM) {
+      const cx0 = evalScalar(clipM[1]), cy0 = evalScalar(clipM[2]), cx1 = evalScalar(clipM[3]), cy1 = evalScalar(clipM[4]);
+      if (!Number.isFinite(xmin) && Number.isFinite(cx0)) xmin = cx0;
+      if (!Number.isFinite(xmax) && Number.isFinite(cx1)) xmax = cx1;
+      if (!Number.isFinite(ymin) && Number.isFinite(cy0)) ymin = cy0;
+      if (!Number.isFinite(ymax) && Number.isFinite(cy1)) ymax = cy1;
+    }
+
+    // Parse grid statement
+    const gridM = /\\draw\s*\[[^\]]*\]\s*\([^)]+\)\s*grid\s*(?:\[([^\]]*)\])?/.exec(noComments);
+    if (gridM) {
+      grid = true;
+      if (gridM[1]) {
+        const gkv = parseKvOptions(gridM[1]);
+        if (gkv.map.has('xstep')) { const v = evalScalar(gkv.map.get('xstep')); if (v > 0) stepX = v; }
+        if (gkv.map.has('ystep')) { const v = evalScalar(gkv.map.get('ystep')); if (v > 0) stepY = v; }
+      }
+    }
+
+    // Helper: parse coordinate pair `(x, y)` or `(axis cs:x, y)`
+    const parseCoordPair = (rawPair) => {
+      const clean = String(rawPair || '').trim().replace(/^axis\s+cs\s*:\s*/i, '');
+      const parts = splitTopLevelCommas(clean, ',');
+      if (parts.length !== 2) return null;
+      const x = evalScalar(parts[0]), y = evalScalar(parts[1]);
+      return Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
+    };
+
+    // 5. Extract axes & axis names if bounds still missing
+    const axisXRe = /\\draw\s*\[[^\]]*(?:Stealth|latex|->)[^\]]*\]\s*\(\s*([^,()]+)\s*,\s*0\s*\)\s*--\s*\(\s*([^,()]+)\s*,\s*0\s*\)(?:\s*node(?:\[[^\]]*\])?\s*\{([^}]*)\})?/g;
+    let axXm;
+    while ((axXm = axisXRe.exec(noComments)) !== null) {
+      const x0 = evalScalar(axXm[1]), x1 = evalScalar(axXm[2]);
+      if (Number.isFinite(x0) && Number.isFinite(x1) && x1 > x0) {
+        if (!Number.isFinite(xmin)) xmin = x0;
+        if (!Number.isFinite(xmax)) xmax = x1;
+        if (axXm[3] && !xName) {
+          const lbl = axXm[3].replace(/^\$+|\$+$/g, '').trim();
+          if (lbl && lbl !== 'x') xName = lbl;
+        }
+      }
+    }
+    const axisYRe = /\\draw\s*\[[^\]]*(?:Stealth|latex|->)[^\]]*\]\s*\(\s*0\s*,\s*([^,()]+)\s*\)\s*--\s*\(\s*0\s*,\s*([^,()]+)\s*\)(?:\s*node(?:\[[^\]]*\])?\s*\{([^}]*)\})?/g;
+    let axYm;
+    while ((axYm = axisYRe.exec(noComments)) !== null) {
+      const y0 = evalScalar(axYm[1]), y1 = evalScalar(axYm[2]);
+      if (Number.isFinite(y0) && Number.isFinite(y1) && y1 > y0) {
+        if (!Number.isFinite(ymin)) ymin = y0;
+        if (!Number.isFinite(ymax)) ymax = y1;
+        if (axYm[3] && !yName) {
+          const lbl = axYm[3].replace(/^\$+|\$+$/g, '').trim();
+          if (lbl && lbl !== 'y') yName = lbl;
+        }
+      }
+    }
+
+    // 6. Split statements by top-level ';' (expanding \foreach for \fill dots!)
+    const fnsMap = new Map(); // canonicalExprKey -> { expr, name, color, dashed, dashStyle, opacity, domains: [[a,b]] }
+    const fnsList = [];
+    const registerFn = (rawBody, optsInfo, domPair, explicitName) => {
+      const cleanExpr = pgfExprToMinNoteExpr(rawBody, fnDefs, scalarMap);
+      if (!cleanExpr) return -1;
+      const canonKey = cleanExpr.replace(/\s+/g, '');
+      if (fnsMap.has(canonKey)) {
+        const existing = fnsMap.get(canonKey);
+        if (domPair) existing.domains.push(domPair);
+        if (!existing.name && explicitName) existing.name = explicitName;
+        return existing.index;
+      }
+      let col = null;
+      for (const fl of (optsInfo.flags || [])) {
+        const c = resolveTikzColor(fl, colorDefs);
+        if (c && c !== '#0f172a') { col = c; break; }
+      }
+      if (!col && optsInfo.map && optsInfo.map.has('color')) col = resolveTikzColor(optsInfo.map.get('color'), colorDefs);
+      if (!col) col = GRAPH_IMPORT_PALETTE[fnsList.length % GRAPH_IMPORT_PALETTE.length];
+      const dashed = !!(optsInfo.map && (optsInfo.map.has('dashed') || optsInfo.map.has('densely dashed') || optsInfo.map.has('loosely dashed')));
+      const dotted = !!(optsInfo.map && (optsInfo.map.has('dotted') || optsInfo.map.has('densely dotted')));
+      const opacity = optsInfo.map && optsInfo.map.has('opacity') ? Number(optsInfo.map.get('opacity')) : undefined;
+      const entry = {
+        index: fnsList.length,
+        expr: cleanExpr,
+        ...(explicitName ? { name: explicitName } : {}),
+        color: col,
+        ...(dashed || dotted ? { dashed: true } : {}),
+        ...(dotted ? { dashStyle: 'dot' } : {}),
+        ...(Number.isFinite(opacity) && opacity < 0.99 ? { opacity } : {}),
+        domains: domPair ? [domPair] : []
+      };
+      fnsMap.set(canonKey, entry);
+      fnsList.push(entry);
+      return entry.index;
+    };
+
+    let ineqSeq = 0;
+    const rawAreas = []; // { fnIdx, fn2Idx, a, b, fillMode }
+    const rawFnIneqs = []; // { seq, canonKey, expr, less, strict, color }
+    const rawPolyFills = []; // { seq, pts: [{x,y}], cx, cy }
+    const rawLinBounds = []; // { p1, p2, strict }
+    const rawDots = [];  // { x, y }
+    const guidedPts = []; // { x, y }
+    const guideFeet = []; // { x, y }
+    const rawVectors = [];
+    const nodeLabels = []; // { x, y, text, raw }
+    const namedPaths = new Map(); // pgfplots name path -> { fnIdx, isZero }
+
+    const parseDomain = (domStr) => {
+      if (!domStr) return null;
+      const p = String(domStr).split(':');
+      if (p.length !== 2) return null;
+      const a = evalScalar(p[0]), b = evalScalar(p[1]);
+      return Number.isFinite(a) && Number.isFinite(b) ? [a, b] : null;
+    };
+
+    const detectFnNameFromExpr = (exprStr) => {
+      const m = /^\s*\{?\s*([a-zA-Z][a-zA-Z0-9_]*)\s*\(\s*\\x\s*\)\s*\}?\s*$/.exec(String(exprStr || '').trim());
+      return (m && fnDefs.has(m[1])) ? m[1] : undefined;
+    };
+
+    // Expand \foreach \x/\y in {...}{\fill (\x,\y) circle (...);}
+    const feFillRe = /\\foreach\s+\\([a-zA-Z]+)\s*\/\s*\\([a-zA-Z]+)\s+in\s*\{([^}]+)\}\s*\{([^}]*\\fill[^}]*)\}/g;
+    let feM;
+    while ((feM = feFillRe.exec(noComments)) !== null) {
+      for (const pair of feM[3].split(',')) {
+        const ab = pair.trim().split('/');
+        if (ab.length === 2) {
+          const xv = evalScalar(ab[0]), yv = evalScalar(ab[1]);
+          if (Number.isFinite(xv) && Number.isFinite(yv)) rawDots.push({ x: xv, y: yv });
+        }
+      }
+    }
+
+    // Parse standalone statements terminated by ';'
+    const cleanBody = noComments
+      .replace(/\\begin\s*\{tikzpicture\}(?:\s*\[[\s\S]*?\])?/g, '')
+      .replace(/\\end\s*\{tikzpicture\}/g, '')
+      .replace(/\\begin\s*\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}(?:\s*\[[\s\S]*?\])?/gi, '')
+      .replace(/\\end\s*\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}/gi, '')
+      .replace(/\\begin\s*\{scope\}(?:\s*\[[^\]]*\])?/g, '')
+      .replace(/\\end\s*\{scope\}/g, '')
+      .replace(/\\foreach\s+\\([a-zA-Z]+)\s*\/\s*\\([a-zA-Z]+)\s+in\s*\{[^}]+\}\s*\{[^}]*\}/g, '');
+
+    const stmts = splitTopLevelCommas(cleanBody, ';');
+
+    for (const stmt of stmts) {
+      const st = stmt.trim();
+      if (!st) continue;
+
+      // A. PGFPlots \addplot[...] ...
+      if (/^\\addplot\b/.test(st)) {
+        let rest = st.replace(/^\\addplot\+?\s*/, '');
+        let kv = { map: new Map(), flags: [] };
+        if (rest[0] === '[') {
+          const cb = findMatchingDelim(rest, 0, '[', ']');
+          if (cb > 0) { kv = parseKvOptions(rest.slice(1, cb)); rest = rest.slice(cb + 1).trim(); }
+        }
+        // Check fill between
+        const fbM = /fill\s+between\s*\[([^\]]*)\]/i.exec(rest);
+        if (fbM) {
+          const fkv = parseKvOptions(fbM[1]);
+          const ofStr = fkv.map.get('of') || '';
+          const ofM = /^([^\s]+)\s+and\s+([^\s]+)$/i.exec(ofStr.trim());
+          let dom = null;
+          const scStr = fkv.map.get('soft clip') || '';
+          const dM = /domain\s*=\s*([^,}\]]+)/.exec(scStr);
+          if (dM) dom = parseDomain(dM[1]);
+          if (ofM) {
+            const p1 = namedPaths.get(ofM[1]), p2 = namedPaths.get(ofM[2]);
+            if (!dom) dom = (p1 && p1.dom) || (p2 && p2.dom) || null;
+            const fillMode = kv.map.has('pattern') ? 'hatch' : '';
+            if (dom && p1 && !p1.isZero && p2 && p2.isZero) {
+              rawAreas.push({ fnIdx: p1.fnIdx, fn2Idx: undefined, a: Math.min(dom[0], dom[1]), b: Math.max(dom[0], dom[1]), fillMode });
+            } else if (dom && p1 && !p1.isZero && p2 && !p2.isZero) {
+              rawAreas.push({ fnIdx: p1.fnIdx, fn2Idx: p2.fnIdx, a: Math.min(dom[0], dom[1]), b: Math.max(dom[0], dom[1]), fillMode });
+            }
+          }
+          continue;
+        }
+        // Check coordinates { (x1,y1) (x2,y2) } -> vertical asymptote or line
+        const crdM = /^coordinates\s*\{([^}]+)\}/.exec(rest);
+        if (crdM) {
+          const pts = [...crdM[1].matchAll(/\(([^)]+)\)/g)].map((m) => parseCoordPair(m[1])).filter(Boolean);
+          if (pts.length === 2 && Math.abs(pts[0].x - pts[1].x) < 1e-4) {
+            if (kv.map.has('dashed')) asymptotes = true;
+            else registerFn(`x = ${fmtNum(pts[0].x, 4)}`, kv, null);
+          }
+          continue;
+        }
+        // Expression \addplot[...] {expr} [\closedcycle]
+        if (rest[0] === '{') {
+          const cb = findMatchingDelim(rest, 0, '{', '}');
+          if (cb > 0) {
+            const body = rest.slice(1, cb).trim();
+            const isClosed = /\\closedcycle/.test(rest.slice(cb + 1));
+            const dom = parseDomain(kv.map.get('domain'));
+            const samples = Number(kv.map.get('samples') || 0);
+            if (kv.map.has('dashed') && samples === 2) {
+              asymptotes = true;
+              continue;
+            }
+            const namePath = kv.map.get('name path');
+            const isHiddenHelper = kv.map.get('draw') === 'none';
+            const fnIdx = registerFn(body, kv, isHiddenHelper ? null : dom);
+            if (namePath && fnIdx >= 0) namedPaths.set(namePath, { fnIdx, isZero: false, dom });
+            if (isClosed && dom && fnIdx >= 0) {
+              const fillMode = kv.map.has('pattern') ? 'hatch' : '';
+              rawAreas.push({ fnIdx, fn2Idx: undefined, a: Math.min(dom[0], dom[1]), b: Math.max(dom[0], dom[1]), fillMode });
+            }
+          }
+        }
+        continue;
+      }
+
+      // B. \fill[...] ... (Integral area, inequality region, OR dot!)
+      if (/^\\fill\b/.test(st)) {
+        let rest = st.replace(/^\\fill\s*/, '');
+        let kv = { map: new Map(), flags: [] };
+        if (rest[0] === '[') {
+          const cb = findMatchingDelim(rest, 0, '[', ']');
+          if (cb > 0) { kv = parseKvOptions(rest.slice(1, cb)); rest = rest.slice(cb + 1).trim(); }
+        }
+        // Dot: \fill (x,y) circle (...)
+        const dotM = /^\(([^)]+)\)\s*circle\b/.exec(rest);
+        if (dotM) {
+          const pt = parseCoordPair(dotM[1]);
+          if (pt) rawDots.push(pt);
+          continue;
+        }
+        // Check plot inside \fill
+        const plotRe = /plot\s*(?:\[([^\]]*)\])?\s*\(\s*\\x\s*,\s*(\{[\s\S]*?\}|[^)]+)\)/g;
+        const plots = [...rest.matchAll(plotRe)];
+        if (plots.length >= 1) {
+          const p1Kv = parseKvOptions(plots[0][1] || '');
+          const dom1 = parseDomain(p1Kv.map.get('domain'));
+          const nm1 = detectFnNameFromExpr(plots[0][2]);
+          const fillMode = kv.map.has('pattern') ? 'hatch' : '';
+          // Detect functional inequality: (a, ymin) -- plot(...) -- (b, ymin) -- cycle OR (a, ymax)
+          const leadPtM = /^\(([^)]+)\)\s*--\s*plot\b/.exec(rest);
+          const leadPt = leadPtM ? parseCoordPair(leadPtM[1]) : null;
+          const isYminFill = plots.length === 1 && leadPt && Number.isFinite(ymin) && Math.abs(leadPt.y - ymin) < 1e-2 && Math.abs(ymin) > 1e-2;
+          const isYmaxFill = plots.length === 1 && leadPt && Number.isFinite(ymax) && Math.abs(leadPt.y - ymax) < 1e-2 && Math.abs(ymax) > 1e-2;
+          if (isYminFill || isYmaxFill) {
+            const iqExpr = pgfExprToMinNoteExpr(plots[0][2], fnDefs, scalarMap);
+            const ck = iqExpr.replace(/\s+/g, '');
+            if (iqExpr && !rawFnIneqs.some((q) => q.canonKey === ck)) {
+              rawFnIneqs.push({
+                seq: ineqSeq++,
+                canonKey: ck,
+                expr: iqExpr,
+                less: isYminFill,
+                strict: false,
+                color: GRAPH_IMPORT_PALETTE[(fnsList.length + rawFnIneqs.length) % GRAPH_IMPORT_PALETTE.length]
+              });
+            }
+            continue;
+          }
+          const fn1 = registerFn(plots[0][2], { map: new Map(), flags: [] }, null, nm1);
+          if (plots.length >= 2 && dom1 && fn1 >= 0) {
+            const nm2 = detectFnNameFromExpr(plots[1][2]);
+            const fn2 = registerFn(plots[1][2], { map: new Map(), flags: [] }, null, nm2);
+            if (fn2 >= 0) {
+              const a = Math.min(dom1[0], dom1[1]), b = Math.max(dom1[0], dom1[1]);
+              const dup = rawAreas.find((ar) => ar.fnIdx === fn1 && ar.fn2Idx === fn2 && Math.abs(ar.a - a) < 1e-3 && Math.abs(ar.b - b) < 1e-3);
+              if (dup) dup.fillMode = 'cross';
+              else rawAreas.push({ fnIdx: fn1, fn2Idx: fn2, a, b, fillMode });
+            }
+          } else if (dom1 && fn1 >= 0) {
+            const a = Math.min(dom1[0], dom1[1]), b = Math.max(dom1[0], dom1[1]);
+            const dup = rawAreas.find((ar) => ar.fnIdx === fn1 && ar.fn2Idx === undefined && Math.abs(ar.a - a) < 1e-3 && Math.abs(ar.b - b) < 1e-3);
+            if (dup) dup.fillMode = 'cross';
+            else rawAreas.push({ fnIdx: fn1, fn2Idx: undefined, a, b, fillMode });
+          }
+          continue;
+        }
+        // Linear inequality polygon fill: \fill[...] (x1,y1) -- (x2,y2) -- ... -- cycle
+        if (/--\s*cycle\s*$/.test(rest)) {
+          const polyPts = [...rest.matchAll(/\(([^)]+)\)/g)].map((m) => parseCoordPair(m[1])).filter(Boolean);
+          if (polyPts.length >= 3) {
+            const cx = polyPts.reduce((s, p) => s + p.x, 0) / polyPts.length;
+            const cy = polyPts.reduce((s, p) => s + p.y, 0) / polyPts.length;
+            rawPolyFills.push({ seq: ineqSeq++, pts: polyPts, cx, cy });
+          }
+        }
+        continue;
+      }
+
+      // C. \draw[...] ... (Curves, asymptotes, projection guides, circles, ellipses, vectors, inequality boundaries!)
+      if (/^\\draw\b/.test(st)) {
+        let rest = st.replace(/^\\draw\s*/, '');
+        let kv = { map: new Map(), flags: [] };
+        if (rest[0] === '[') {
+          const cb = findMatchingDelim(rest, 0, '[', ']');
+          if (cb > 0) { kv = parseKvOptions(rest.slice(1, cb)); rest = rest.slice(cb + 1).trim(); }
+        }
+        if (/\bgrid\b/.test(rest)) continue;
+        // C1. Function plot: plot (\x, {expr})
+        const plotM = /\bplot\s*(?:\[([^\]]*)\])?\s*\(\s*\\x\s*,\s*(\{[\s\S]*?\}|[^)]+)\)/.exec(rest);
+        if (plotM) {
+          const cleanBody = pgfExprToMinNoteExpr(plotM[2], fnDefs, scalarMap);
+          const ck = cleanBody.replace(/\s+/g, '');
+          const iqMatch = rawFnIneqs.find((q) => q.canonKey === ck);
+          if (iqMatch) {
+            if (kv.map.has('dashed')) iqMatch.strict = true;
+            continue;
+          }
+          const pkv = parseKvOptions(plotM[1] || '');
+          const dom = parseDomain(pkv.map.get('domain') || kv.map.get('domain'));
+          const nm = detectFnNameFromExpr(plotM[2]);
+          registerFn(plotM[2], kv, dom, nm);
+          continue;
+        }
+        // C2. Circle: (cx,cy) circle[radius=r] or circle (r)
+        const cirM = /^\(([^)]+)\)\s*circle\s*(?:\[\s*radius\s*=\s*([^\]]+)\s*\]|\(\s*([^)]+)\s*\))/.exec(rest);
+        if (cirM) {
+          const ctr = parseCoordPair(cirM[1]);
+          const r = evalScalar(cirM[2] || cirM[3]);
+          if (ctr && Number.isFinite(r) && r > 0.05) {
+            const xTerm = Math.abs(ctr.x) < 1e-6 ? 'x^2' : `(x${ctr.x > 0 ? '-' : '+'}${fmtNum(Math.abs(ctr.x), 3)})^2`;
+            const yTerm = Math.abs(ctr.y) < 1e-6 ? 'y^2' : `(y${ctr.y > 0 ? '-' : '+'}${fmtNum(Math.abs(ctr.y), 3)})^2`;
+            registerFn(`${xTerm} + ${yTerm} = ${fmtNum(r * r, 3)}`, kv, null);
+          }
+          continue;
+        }
+        // C3. Ellipse: (cx,cy) ellipse (rx and ry)
+        const ellM = /^\(([^)]+)\)\s*ellipse\s*\(\s*([^\s)]+)\s+and\s+([^\s)]+)\s*\)/.exec(rest);
+        if (ellM) {
+          const ctr = parseCoordPair(ellM[1]);
+          const rx = evalScalar(ellM[2]), ry = evalScalar(ellM[3]);
+          if (ctr && rx > 0 && ry > 0) {
+            const xTerm = Math.abs(ctr.x) < 1e-6 ? 'x^2' : `(x${ctr.x > 0 ? '-' : '+'}${fmtNum(Math.abs(ctr.x), 3)})^2`;
+            const yTerm = Math.abs(ctr.y) < 1e-6 ? 'y^2' : `(y${ctr.y > 0 ? '-' : '+'}${fmtNum(Math.abs(ctr.y), 3)})^2`;
+            registerFn(`${xTerm}/${fmtNum(rx * rx, 3)} + ${yTerm}/${fmtNum(ry * ry, 3)} = 1`, kv, null);
+          }
+          continue;
+        }
+        // C4. Dashed projection guides (x0,0) -- (x0,y0) -- (0,y0), linear strict ineq boundary, OR asymptotes!
+        if (kv.map.has('dashed')) {
+          const lGuideRe = /\(([^)]+)\)\s*--\s*\(([^)]+)\)\s*--\s*\(([^)]+)\)/g;
+          let gm, foundGuide = false;
+          while ((gm = lGuideRe.exec(rest)) !== null) {
+            const p1 = parseCoordPair(gm[1]), p2 = parseCoordPair(gm[2]), p3 = parseCoordPair(gm[3]);
+            if (p1 && p2 && p3) {
+              const isXFoot1 = Math.abs(p1.y) < 1e-4 && Math.abs(p1.x - p2.x) < 1e-4 && Math.abs(p3.x) < 1e-4 && Math.abs(p3.y - p2.y) < 1e-4;
+              const isYFoot1 = Math.abs(p1.x) < 1e-4 && Math.abs(p1.y - p2.y) < 1e-4 && Math.abs(p3.y) < 1e-4 && Math.abs(p3.x - p2.x) < 1e-4;
+              if (isXFoot1 || isYFoot1) {
+                guidedPts.push(p2);
+                guideFeet.push(p1, p3);
+                foundGuide = true;
+              }
+            }
+          }
+          if (!foundGuide) {
+            const segRe = /\(([^)]+)\)\s*--\s*\(([^)]+)\)/g;
+            const segs = [];
+            let sm;
+            while ((sm = segRe.exec(rest)) !== null) {
+              const p1 = parseCoordPair(sm[1]), p2 = parseCoordPair(sm[2]);
+              if (p1 && p2) segs.push([p1, p2]);
+            }
+            let matchedPolyBound = false;
+            if (segs.length === 1 && rawPolyFills.length) {
+              const [p1, p2] = segs[0];
+              const vx = p2.x - p1.x, vy = p2.y - p1.y;
+              const len = Math.hypot(vx, vy);
+              if (len > 1e-4) {
+                const onPoly = rawPolyFills.some((pf) => pf.pts.filter((q) => Math.abs((q.x - p1.x) * vy - (q.y - p1.y) * vx) / len < 0.05).length >= 2);
+                if (onPoly) {
+                  rawLinBounds.push({ p1, p2, strict: true });
+                  matchedPolyBound = true;
+                }
+              }
+            }
+            if (!matchedPolyBound) {
+              for (const [p1, p2] of segs) {
+                const isVertSpan = Math.abs(p1.x - p2.x) < 1e-4 && Math.abs(p2.y - p1.y) >= 0.85 * ((ymax - ymin) || 4);
+                const isHorizSpan = Math.abs(p1.y - p2.y) < 1e-4 && Math.abs(p2.x - p1.x) >= 0.85 * ((xmax - xmin) || 4);
+                const isObliqueSpan = Math.abs(p2.x - p1.x) >= 0.85 * ((xmax - xmin) || 4) && Math.abs(p2.y - p1.y) > 0.5;
+                if (isVertSpan || isHorizSpan || isObliqueSpan) asymptotes = true;
+              }
+            }
+          }
+          continue;
+        }
+        // C5. Non-axis vectors: \draw[-Stealth] (x1,y1) -- (x2,y2) node[...]{$\vec{u}$} (balanced brace parse!)
+        const hasArrow = kv.flags.some((fl) => /^-?(Stealth|latex|>)|->/.test(fl)) || kv.map.has('-Stealth') || kv.map.has('->');
+        if (hasArrow) {
+          const vm = /^\(([^)]+)\)\s*--\s*\(([^)]+)\)/.exec(rest);
+          if (vm) {
+            const p1 = parseCoordPair(vm[1]), p2 = parseCoordPair(vm[2]);
+            if (p1 && p2) {
+              const isXAxis = Math.abs(p1.y) < 1e-4 && Math.abs(p2.y) < 1e-4 && Math.abs(p1.x - xmin) < 0.2 && Math.abs(p2.x - xmax) < 0.2;
+              const isYAxis = Math.abs(p1.x) < 1e-4 && Math.abs(p2.x) < 1e-4 && Math.abs(p1.y - ymin) < 0.2 && Math.abs(p2.y - ymax) < 0.2;
+              if (!isXAxis && !isYAxis) {
+                let rawNodeTxt = '';
+                const tail = rest.slice(vm[0].length);
+                const nm = /node\s*(?:\[[^\]]*\])?\s*\{/.exec(tail);
+                if (nm) {
+                  const ob = nm.index + nm[0].length - 1;
+                  const cb = findMatchingDelim(tail, ob, '{', '}');
+                  if (cb > ob) rawNodeTxt = tail.slice(ob + 1, cb);
+                }
+                const rawLbl = rawNodeTxt.replace(/^\$+|\$+$/g, '').replace(/\\(?:vec|overrightarrow)\{([^}]+)\}/g, '$1').trim();
+                rawVectors.push({ from: `${fmtNum(p1.x, 3)}; ${fmtNum(p1.y, 3)}`, to: `${fmtNum(p2.x, 3)}; ${fmtNum(p2.y, 3)}`, label: rawLbl || 'u', color: GRAPH_IMPORT_PALETTE[(fnsList.length + rawVectors.length) % GRAPH_IMPORT_PALETTE.length] });
+              }
+            }
+          }
+          continue;
+        }
+        // C6. Solid linear inequality boundary OR vertical line x = c spanning viewport
+        const vSegM = /^\(([^)]+)\)\s*--\s*\(([^)]+)\)$/.exec(rest);
+        if (vSegM && !/pt\b/.test(rest)) {
+          const p1 = parseCoordPair(vSegM[1]), p2 = parseCoordPair(vSegM[2]);
+          if (p1 && p2) {
+            const vx = p2.x - p1.x, vy = p2.y - p1.y, len = Math.hypot(vx, vy);
+            const onPoly = len > 1e-4 && rawPolyFills.some((pf) => pf.pts.filter((q) => Math.abs((q.x - p1.x) * vy - (q.y - p1.y) * vx) / len < 0.05).length >= 2);
+            if (onPoly) {
+              rawLinBounds.push({ p1, p2, strict: false });
+            } else if (Math.abs(p1.x - p2.x) < 1e-4 && Math.abs(p2.y - p1.y) >= 0.85 * ((ymax - ymin) || 4)) {
+              registerFn(`x = ${fmtNum(p1.x, 3)}`, kv, null);
+            }
+          }
+        }
+        continue;
+      }
+
+      // D. \path[name path=...] (for PGFPlots zero axis) OR \path (x,y) node[...]{...} OR \node[...] at (x,y) {...}
+      if (/^\\path\b/.test(st)) {
+        const npM = /name\s+path\s*=\s*([^,\]]+)/.exec(st);
+        if (npM) {
+          namedPaths.set(npM[1].trim(), { fnIdx: -1, isZero: true });
+          continue;
+        }
+        const nRe = /\(([^)]+)\)\s*node\s*(?:\[([^\]]*)\])?\s*\{/g;
+        let nm;
+        while ((nm = nRe.exec(st)) !== null) {
+          const pt = parseCoordPair(nm[1]);
+          const braceOpen = nm.index + nm[0].length - 1;
+          const braceClose = findMatchingDelim(st, braceOpen, '{', '}');
+          if (pt && braceClose > braceOpen) {
+            const txt = st.slice(braceOpen + 1, braceClose).trim();
+            nodeLabels.push({ x: pt.x, y: pt.y, text: txt });
+          }
+        }
+        continue;
+      }
+
+      if (/^\\node\b/.test(st)) {
+        const atM = /\bat\s*\(([^)]+)\)\s*\{/.exec(st);
+        if (atM) {
+          const pt = parseCoordPair(atM[1]);
+          const braceOpen = atM.index + atM[0].length - 1;
+          const braceClose = findMatchingDelim(st, braceOpen, '{', '}');
+          if (pt && braceClose > braceOpen) {
+            nodeLabels.push({ x: pt.x, y: pt.y, text: st.slice(braceOpen + 1, braceClose).trim() });
+          }
+        }
+      }
+    }
+
+    // Fallback bounds if still missing
+    if (!Number.isFinite(xmin) || !Number.isFinite(xmax) || !(xmax > xmin)) { xmin = -5; xmax = 5; }
+    if (!Number.isFinite(ymin) || !Number.isFinite(ymax) || !(ymax > ymin)) { ymin = -5; ymax = 5; }
+    const xSpan = xmax - xmin, ySpan = ymax - ymin;
+
+    // Fallback: if declare function defined f(\x) but no plot statement matched, still register f!
+    if (!fnsList.length && fnDefs.size) {
+      for (const [fnName, body] of fnDefs.entries()) {
+        registerFn(body, { map: new Map(), flags: [] }, null, fnName);
+      }
+    }
+
+    // Reconstruct inequalities preserving original TikZ source order
+    const orderedIneqs = rawFnIneqs.map((q) => ({
+      seq: q.seq,
+      expr: `y ${q.less ? (q.strict ? '<' : '<=') : (q.strict ? '>' : '>=')} ${q.expr}`,
+      color: q.color
+    }));
+    for (let pi = 0; pi < rawPolyFills.length; pi++) {
+      const pf = rawPolyFills[pi];
+      // Find matching boundary segment whose endpoints lie on pf's boundary
+      let bestBound = rawLinBounds.find((b) => {
+        const vx = b.p2.x - b.p1.x, vy = b.p2.y - b.p1.y, len = Math.hypot(vx, vy);
+        return len > 1e-4 && pf.pts.filter((q) => Math.abs((q.x - b.p1.x) * vy - (q.y - b.p1.y) * vx) / len < 0.05).length >= 2;
+      });
+      if (!bestBound) {
+        // Infer non-frame edge directly from polygon vertices
+        for (let k = 0; k < pf.pts.length; k++) {
+          const a0 = pf.pts[k], b0 = pf.pts[(k + 1) % pf.pts.length];
+          const onFrame = (Math.abs(a0.x - xmin) < 0.05 && Math.abs(b0.x - xmin) < 0.05) ||
+            (Math.abs(a0.x - xmax) < 0.05 && Math.abs(b0.x - xmax) < 0.05) ||
+            (Math.abs(a0.y - ymin) < 0.05 && Math.abs(b0.y - ymin) < 0.05) ||
+            (Math.abs(a0.y - ymax) < 0.05 && Math.abs(b0.y - ymax) < 0.05);
+          if (!onFrame && Math.hypot(b0.x - a0.x, b0.y - a0.y) > 0.2) {
+            bestBound = { p1: a0, p2: b0, strict: false };
+            break;
+          }
+        }
+      }
+      if (bestBound) {
+        const { p1, p2, strict } = bestBound;
+        const dx = p2.x - p1.x, dy = p2.y - p1.y;
+        // Line equation: A*x + B*y = C where A = -dy, B = dx
+        let A = -dy, B = dx;
+        if (Math.abs(B) > 1e-6) { A /= B; B = 1; } else if (Math.abs(A) > 1e-6) { B /= A; A = 1; }
+        let C = A * p1.x + B * p1.y;
+        // Check sign at polygon centroid (pf.cx, pf.cy)
+        const valCent = A * pf.cx + B * pf.cy - C;
+        const isLess = valCent < 0;
+        const op = isLess ? (strict ? '<' : '<=') : (strict ? '>' : '>=');
+        let lhsStr = '';
+        if (Math.abs(A) < 1e-4) {
+          lhsStr = 'y';
+        } else if (Math.abs(B) < 1e-4) {
+          lhsStr = 'x';
+        } else {
+          const aR = Math.round(A * 1000) / 1000;
+          const aPart = Math.abs(aR - 1) < 1e-3 ? 'x' : (Math.abs(aR + 1) < 1e-3 ? '-x' : `${fmtNum(aR, 3)}x`);
+          lhsStr = `${aPart} + y`;
+        }
+        orderedIneqs.push({
+          seq: pf.seq,
+          expr: `${lhsStr} ${op} ${fmtNum(C, 3)}`,
+          color: GRAPH_IMPORT_PALETTE[(fnsList.length + orderedIneqs.length) % GRAPH_IMPORT_PALETTE.length]
+        });
+      }
+    }
+    orderedIneqs.sort((a, b) => a.seq - b.seq);
+    const finalIneqs = orderedIneqs.map(({ expr, color }) => ({ expr, color }));
+
+    // Check areaValues & asymptoteEqs from nodeLabels
+    const axisLabelXMap = []; // { x, expr }
+    const axisLabelYMap = []; // { y, expr }
+    const ptLabelList = [];   // { x, y, label, xExpr, yExpr, coords }
+
+    for (const nl of nodeLabels) {
+      const inner = nl.text.replace(/^\$+|\$+$/g, '').trim();
+      if (!inner || inner === 'O' || inner === xName || inner === yName || inner === 'x' || inner === 'y') continue;
+      if (/^S\s*(?:\\approx|=)/.test(inner)) { areaValue = true; continue; }
+      // Skip function equation labels (y = ... or f(x) = ...); only flag asymptoteEqs for clean linear/const asymptote equations!
+      if (/^[a-zA-Z]\s*\(\s*x\s*\)\s*=/.test(inner)) continue;
+      if (/^[xy]\s*=/.test(inner)) {
+        const cleanEq = inner.replace(/\{,\}/g, '.').replace(/\s+/g, '');
+        const isAsymEq = /^x=-?[\d.]+$/.test(cleanEq) || /^y=-?[\d.]+$/.test(cleanEq) || /^y=-?[\d.]*x(?:[+-][\d.]+)?$/.test(cleanEq);
+        if (asymptotes && isAsymEq) asymptoteEqs = true;
+        continue;
+      }
+      // Point label like A, B, I, A(\sqrt{2};\,\dfrac{3}{2}), M(1;\,-1), or bare (2;\,3)
+      const cleanedInner = inner.replace(/\\,|\\;|\\left|\\right/g, '').trim();
+      const ptWithCoords = /^(?:([A-Za-z][A-Za-z0-9'_]*)\s*)?\(\s*([^;]+)\s*;\s*([^)]+)\s*\)$/.exec(cleanedInner);
+      const ptBareName = /^([A-Za-z][A-Za-z0-9'_]*)$/.exec(cleanedInner);
+      if (ptWithCoords) {
+        ptLabelList.push({
+          x: nl.x,
+          y: nl.y,
+          label: ptWithCoords[1] || '',
+          coords: true,
+          xExpr: latexMathToMinNoteExpr(ptWithCoords[2]),
+          yExpr: latexMathToMinNoteExpr(ptWithCoords[3])
+        });
+        continue;
+      }
+      if (ptBareName) {
+        ptLabelList.push({
+          x: nl.x,
+          y: nl.y,
+          label: ptBareName[1],
+          coords: false,
+          xExpr: '',
+          yExpr: ''
+        });
+        continue;
+      }
+      // Pure numeric/math label on Ox or Oy axis
+      if (Math.abs(nl.y) < 1e-4 && Math.abs(nl.x) > 1e-4) {
+        axisLabelXMap.push({ x: nl.x, expr: latexMathToMinNoteExpr(inner) });
+      } else if (Math.abs(nl.x) < 1e-4 && Math.abs(nl.y) > 1e-4) {
+        axisLabelYMap.push({ y: nl.y, expr: latexMathToMinNoteExpr(inner) });
+      }
+    }
+
+    // Reconstruct clean MinNote points (deduplicating foot dots & integral bound dots!)
+    const isFootDot = (d) => guideFeet.some((f) => Math.hypot(f.x - d.x, f.y - d.y) < 1e-2);
+    const isAreaBoundDot = (d) => Math.abs(d.y) < 1e-3 && rawAreas.some((ar) => Math.abs(ar.a - d.x) < 1e-2 || Math.abs(ar.b - d.x) < 1e-2);
+    const findPtLabel = (d) => ptLabelList.find((pl) => Math.hypot(pl.x - d.x, pl.y - d.y) < 0.08 * Math.max(1, Math.min(xSpan, ySpan)));
+
+    const uniqDots = [];
+    for (const d of [...guidedPts, ...rawDots]) {
+      if (!uniqDots.some((u) => Math.hypot(u.x - d.x, u.y - d.y) < 1e-2)) uniqDots.push(d);
+    }
+
+    const finalPoints = [];
+    const fnEvals = fnsList.map((fe) => makeGraphFnEvaluator(fe.expr));
+
+    for (const d of uniqDots) {
+      const lblInfo = findPtLabel(d);
+      const isGuided = guidedPts.some((gp) => Math.hypot(gp.x - d.x, gp.y - d.y) < 1e-2);
+      if (!isGuided && !lblInfo && (isFootDot(d) || isAreaBoundDot(d))) continue;
+
+      const axX = axisLabelXMap.find((it) => Math.abs(it.x - d.x) < 1e-2);
+      const axY = axisLabelYMap.find((it) => Math.abs(it.y - d.y) < 1e-2);
+      const xStr = (lblInfo && lblInfo.xExpr) || (axX && axX.expr) || fmtNum(d.x, 3);
+      const yStr = (lblInfo && lblInfo.yExpr) || (axY && axY.expr) || fmtNum(d.y, 3);
+
+      // Attach to curve if point lies cleanly on curve and no custom free y-expression overrides it
+      let fnIdx = -1;
+      const hasCustomY = !!(lblInfo && lblInfo.yExpr && /[/a-zA-Z]/.test(lblInfo.yExpr));
+      if (!hasCustomY) {
+        for (let fi = 0; fi < fnEvals.length; fi++) {
+          const ev = fnEvals[fi];
+          if (ev) {
+            const fy = ev(d.x);
+            if (Number.isFinite(fy) && Math.abs(fy - d.y) < 0.015) { fnIdx = fi; break; }
+          }
+        }
+      }
+
+      finalPoints.push({
+        label: lblInfo ? lblInfo.label : '',
+        x: xStr,
+        y: fnIdx >= 0 ? '' : yStr,
+        fn: fnIdx,
+        guides: isGuided,
+        coords: !!(lblInfo && lblInfo.coords),
+        ...(!lblInfo ? { hideLabel: true } : {})
+      });
+    }
+
+    // Build final fns (attach lim ONLY if a single branch was genuinely bounded inside viewport!)
+    const finalFns = fnsList.map((fe, idx) => {
+      const out = {
+        expr: fe.expr,
+        color: fe.color,
+        ...(fe.name ? { name: fe.name } : {}),
+        ...(fe.dashed ? { dashed: true } : {}),
+        ...(fe.dashStyle ? { dashStyle: fe.dashStyle } : {}),
+        ...(fe.opacity != null ? { opacity: fe.opacity } : {})
+      };
+      if (fe.domains.length === 1) {
+        const [dA, dB] = fe.domains[0];
+        const ev = fnEvals[idx];
+        const yAtA = ev ? ev(dA) : NaN;
+        const yAtB = ev ? ev(dB) : NaN;
+        const genuineMin = dA > xmin + 0.08 * xSpan && Number.isFinite(yAtA) && yAtA > ymin + 0.05 * ySpan && yAtA < ymax - 0.05 * ySpan;
+        const genuineMax = dB < xmax - 0.08 * xSpan && Number.isFinite(yAtB) && yAtB > ymin + 0.05 * ySpan && yAtB < ymax - 0.05 * ySpan;
+        if (genuineMin || genuineMax) {
+          out.lim = {
+            xmin: genuineMin ? fmtNum(dA, 3) : '',
+            xmax: genuineMax ? fmtNum(dB, 3) : '',
+            ymin: '',
+            ymax: ''
+          };
+        }
+      }
+      return out;
+    });
+
+    if (!finalFns.length && !finalPoints.length && !rawVectors.length && !finalIneqs.length) return null;
+
+    // Build final areas
+    const finalAreas = rawAreas.map((ar) => ({
+      fn: ar.fnIdx,
+      ...(ar.fn2Idx !== undefined ? { fn2: ar.fn2Idx } : {}),
+      a: fmtNum(ar.a, 3),
+      b: fmtNum(ar.b, 3),
+      ...(ar.fillMode ? { fill: ar.fillMode } : {})
+    }));
+
+    // Compute proportional MinNote box dimensions w, h & equal flag
+    const effXScale = xscale !== 1 ? xscale : scale;
+    const effYScale = yscale !== 1 ? yscale : scale;
+    const isEqualUnits = isPgfplots ? equal : (Math.abs(effXScale - effYScale) < 0.05);
+    const physW = xSpan * effXScale;
+    const physH = ySpan * effYScale;
+    const ratio = physH > 1e-3 ? Math.max(0.55, Math.min(2.0, physW / physH)) : 1.25;
+    const boxW = Math.round(Math.max(320, Math.min(520, 420)));
+    const boxH = Math.round(Math.max(240, Math.min(460, boxW / ratio)));
+
+    return {
+      type: 'graph',
+      w: boxW,
+      h: boxH,
+      xmin,
+      xmax,
+      ymin,
+      ymax,
+      fns: finalFns.length ? finalFns : [{ expr: '', color: GRAPH_IMPORT_PALETTE[0] }],
+      grid,
+      ...(stepX ? { stepX } : {}),
+      ...(stepY ? { stepY } : {}),
+      ...(xName ? { xName } : {}),
+      ...(yName ? { yName } : {}),
+      ...(isEqualUnits ? { equal: true } : {}),
+      ...(comma ? { comma: true } : {}),
+      ...(hideCoords ? { hideCoords: true } : {}),
+      ...(hideAxes ? { hideAxes: true } : {}),
+      ...(asymptotes ? { asymptotes: true } : {}),
+      ...(asymptoteEqs ? { asymptoteEqs: true } : {}),
+      ...(finalAreas.length && !areaValue ? { areaValues: false } : {}),
+      ...(finalPoints.length ? { points: finalPoints } : {}),
+      ...(finalAreas.length ? { areas: finalAreas } : {}),
+      ...(finalIneqs.length ? { ineqs: finalIneqs } : {}),
+      ...(rawVectors.length ? { vectors: rawVectors } : {})
     };
   }
 
@@ -3693,6 +5216,7 @@
   let lastRenderedPng = '';
   let currentMode = 'static'; // 'static' | 'graph' | 'animated'
   let pendingGraphObj = null;
+  let pendingOnApplyGraph = null;
   let graphOptsState = {
     engine: 'tikz',
     scaleMode: 'auto',
@@ -3955,6 +5479,7 @@
             <button type="button" class="mn-v80-btn primary" id="mn-tikz-copy">📋 Sao chép TikZ</button>
             <button type="button" class="mn-v80-btn" id="mn-tikz-save">💾 Lưu .tex</button>
             <button type="button" class="mn-v80-btn" id="mn-tikz-compile">▶ Biên dịch xem thử</button>
+            <button type="button" class="mn-v80-btn success" id="mn-tikz-apply-graph" style="display:none;" title="Dịch ngược mã TikZ đang sửa sang Đồ thị MinNote sống">⬅ Áp dụng vào Đồ thị</button>
           </div>
           <div class="mn-v80-foot-group">
             <button type="button" class="mn-v80-btn" id="mn-tikz-ai">✨ AI tối ưu chuẩn MEA v5</button>
@@ -3993,6 +5518,7 @@
     const animSideEl = el.querySelector('#mn-tikz-anim-side');
     const footStaticEl = el.querySelector('#mn-tikz-foot-static');
     const footAnimEl = el.querySelector('#mn-tikz-foot-anim');
+    const applyGraphBtn = el.querySelector('#mn-tikz-apply-graph');
 
     const animSummaryEl = el.querySelector('#mn-tikz-anim-summary');
     const animTimelineEl = el.querySelector('#mn-tikz-anim-timeline');
@@ -4002,6 +5528,7 @@
     const close = () => {
       el.classList.remove('open');
       pendingGraphObj = null;
+      pendingOnApplyGraph = null;
     };
     el.querySelector('#mn-tikz-close').addEventListener('click', close);
     el.addEventListener('click', (e) => { if (e.target === el) close(); });
@@ -4197,6 +5724,7 @@
       currentMode = mode === 'animated' ? 'animated' : (mode === 'graph' ? 'graph' : 'static');
       if (opts && typeof opts === 'object') {
         if (opts.graph !== undefined) pendingGraphObj = opts.graph || null;
+        if (opts.onApplyGraph !== undefined) pendingOnApplyGraph = typeof opts.onApplyGraph === 'function' ? opts.onApplyGraph : null;
         if (opts.fmt === 'animate' || opts.fmt === 'out_tikz') animState.fmt = opts.fmt;
         if (Number.isFinite(Number(opts.fps)) && Number(opts.fps) > 0) animState.fps = Number(opts.fps);
         if (Number.isFinite(Number(opts.durationSec)) && Number(opts.durationSec) > 0) animState.durationSec = Number(opts.durationSec);
@@ -4224,6 +5752,7 @@
       animSideEl.style.display = isAnim ? 'flex' : 'none';
       footStaticEl.style.display = isAnim ? 'none' : 'flex';
       footAnimEl.style.display = isAnim ? 'flex' : 'none';
+      if (applyGraphBtn) applyGraphBtn.style.display = isGraph ? 'inline-flex' : 'none';
 
       if (isAnim) {
         el.querySelectorAll('[data-anim-fmt]').forEach((btn) => {
@@ -4381,6 +5910,48 @@
         btn.textContent = '▶ Biên dịch xem thử';
       }
     });
+
+    if (applyGraphBtn) {
+      applyGraphBtn.addEventListener('click', () => {
+        const txt = codeArea.value.trim();
+        if (!txt) {
+          toast('Chưa có mã TikZ đồ thị để áp dụng.');
+          return;
+        }
+        const parsed = parseTikzToGraph(txt);
+        if (!parsed) {
+          toast('Không nhận diện được đồ thị hàm số hợp lệ trong mã TikZ này.');
+          return;
+        }
+        if (typeof pendingOnApplyGraph === 'function') {
+          const cb = pendingOnApplyGraph;
+          close();
+          cb(parsed);
+          toast(`✓ Đã đồng bộ ngược ${parsed.fns.length} hàm số từ TikZ vào Đồ thị!`);
+          return;
+        }
+        const b = getBoard();
+        if (b) {
+          const selIt = typeof b.selectedItem === 'function' ? b.selectedItem() : null;
+          if (selIt && selIt.item && selIt.item.type === 'graph' && typeof b.replaceItem === 'function') {
+            b.replaceItem(selIt.page, { ...parsed, id: selIt.item.id, x: selIt.item.x, y: selIt.item.y, w: selIt.item.w, h: selIt.item.h });
+            close();
+            toast(`✓ Đã cập nhật Đồ thị đang chọn (${parsed.fns.length} hàm) từ mã TikZ!`);
+            return;
+          }
+          if (typeof b.insertItem === 'function') {
+            const genId = (window.__mnAiGeoKernel && typeof window.__mnAiGeoKernel.nt === 'function')
+              ? window.__mnAiGeoKernel.nt
+              : () => 'g_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+            b.insertItem({ ...parsed, id: genId(), type: 'graph', x: 0, y: 0 });
+            close();
+            toast(`✓ Đã chèn Đồ thị sống (${parsed.fns.length} hàm) từ mã TikZ lên bảng!`);
+            return;
+          }
+        }
+        toast('Không tìm thấy bảng vẽ để áp dụng Đồ thị.');
+      });
+    }
 
     el.querySelector('#mn-tikz-ai').addEventListener('click', async () => {
       const txt = codeArea.value.trim();
@@ -4546,6 +6117,8 @@
     isOpen,
     generateTikz,
     generateGraphTikz,
+    parseTikzToGraph,
+    isGraphTikz,
     extractTargetGraph,
     validateTikz,
     evalGeo,

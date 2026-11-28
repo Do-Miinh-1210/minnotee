@@ -146,7 +146,8 @@ namespace MinNote.Services
 
         private static bool RequiresPdfLatex(string combinedSource)
         {
-            return Regex.IsMatch(combinedSource, @"\\includegraphics\b|\\pdf[a-zA-Z]+\b|\\usepackage(\[[^\]]*\])?\{[^}]*(pdfpages|transparent)[^}]*\}", RegexOptions.IgnoreCase);
+            // patterns.meta (pattern={Lines[...]}, Hatch, Dots...) is clipped invisibly by Chromium in dvisvgm SVG <symbol> — route cleanly to pdflatex 300 DPI PNG!
+            return Regex.IsMatch(combinedSource, @"\\includegraphics\b|\\pdf[a-zA-Z]+\b|\\usepackage(\[[^\]]*\])?\{[^}]*(pdfpages|transparent)[^}]*\}|pattern\s*=\s*\{|patterns\.meta", RegexOptions.IgnoreCase);
         }
 
         /// <summary>
@@ -386,6 +387,7 @@ namespace MinNote.Services
                             if (File.Exists(svgFile))
                             {
                                 string svgText = await File.ReadAllTextAsync(svgFile, Encoding.UTF8).ConfigureAwait(false);
+                                svgText = Regex.Replace(svgText, @"<symbol\b(?![^>]*\boverflow=)", "<symbol overflow='visible'");
                                 var (w, h) = ParseSvgDimensionsPt(svgText);
                                 if (w > 0 && h > 0)
                                 {

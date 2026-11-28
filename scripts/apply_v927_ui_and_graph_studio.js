@@ -36,7 +36,7 @@ let css = fs.readFileSync(cssPath, "utf8");
 
 function replaceExact(label, from, to) {
   if (!src.includes(from)) throw new Error(`[${label}] Target not found!`);
-  src = src.replace(from, to);
+  src = src.replace(from, () => to);
   console.log(`[OK] ${label}`);
 }
 
@@ -2051,7 +2051,28 @@ function __aoeTemplate({item:e,isNew:t,dark:n,box:o,onBox:s,onSave:i,onClose:r})
           title:isVi?"Xuất mã TikZ chuẩn DoMinhMath từ đồ thị hiện tại":"Export DoMinhMath TikZ code from this graph",
           onClick:()=>{
             if(typeof window!=="undefined"&&window.MinNoteTikzExport&&typeof window.MinNoteTikzExport.openModal==="function"){
-              window.MinNoteTikzExport.openModal({mode:"graph",graph:O});
+              window.MinNoteTikzExport.openModal({
+                mode:"graph",
+                graph:O,
+                onApplyGraph:gNext=>{
+                  if(!gNext)return;
+                  j(!1);
+                  c(prev=>({
+                    ...gNext,
+                    id:prev.id,
+                    x:prev.x,
+                    y:prev.y,
+                    w:prev.w,
+                    h:prev.h,
+                    points:gNext.points??[],
+                    ineqs:gNext.ineqs??[]
+                  }));
+                  p({xmin:String(gNext.xmin),xmax:String(gNext.xmax),ymin:String(gNext.ymin),ymax:String(gNext.ymax)});
+                  m({stepX:gNext.stepX?String(gNext.stepX):"",stepY:gNext.stepY?String(gNext.stepY):""});
+                  setEditKey(null);
+                  setPropsTarget(null);
+                }
+              });
             }
           },
           children:isVi?"📐 Xuất TikZ":"📐 Export TikZ"
@@ -2079,8 +2100,11 @@ replaceRange("GeoGebra-Style Graph Studio (aoe + Seamless f(x) + Live KaTeX Math
 
 // 7. Add direct "📐 Xuất TikZ" action button to Whiteboard selection-bar when a graph item is selected
 const selBarEditAnchor = `(J==null?void 0:J.selectedItem())&&J.selectedItem().item.type!=="image"&&h.jsxs("button",{onClick:ll,children:[h.jsx(oe.edit,{})," ",n.edit]})`;
-const selBarGraphTikzBtn = `${selBarEditAnchor},(J==null?void 0:J.selectedItem())&&J.selectedItem().item.type==="graph"&&h.jsxs("button",{className:"mng-sel-tikz",title:"Xuất mã TikZ chuẩn DoMinhMath từ đồ thị đang chọn",onClick:()=>{const it=J.selectedItem();it&&window.MinNoteTikzExport&&window.MinNoteTikzExport.openModal({mode:"graph",graph:it.item})},children:["📐 Xuất TikZ"]})`;
-if (!src.includes('className:"mng-sel-tikz"')) {
+const selBarGraphTikzOld = `${selBarEditAnchor},(J==null?void 0:J.selectedItem())&&J.selectedItem().item.type==="graph"&&h.jsxs("button",{className:"mng-sel-tikz",title:"Xuất mã TikZ chuẩn DoMinhMath từ đồ thị đang chọn",onClick:()=>{const it=J.selectedItem();it&&window.MinNoteTikzExport&&window.MinNoteTikzExport.openModal({mode:"graph",graph:it.item})},children:["📐 Xuất TikZ"]})`;
+const selBarGraphTikzBtn = `${selBarEditAnchor},(J==null?void 0:J.selectedItem())&&J.selectedItem().item.type==="graph"&&h.jsxs("button",{className:"mng-sel-tikz",title:"Xuất mã TikZ chuẩn DoMinhMath từ đồ thị đang chọn",onClick:()=>{const it=J.selectedItem();it&&window.MinNoteTikzExport&&window.MinNoteTikzExport.openModal({mode:"graph",graph:it.item,onApplyGraph:gNext=>{gNext&&J.replaceItem(it.page,{...gNext,id:it.item.id,x:it.item.x,y:it.item.y,w:it.item.w,h:it.item.h})}})},children:["📐 Xuất TikZ"]})`;
+if (src.includes(selBarGraphTikzOld)) {
+  replaceExact("Upgrade selection-bar Graph Export TikZ with onApplyGraph", selBarGraphTikzOld, selBarGraphTikzBtn);
+} else if (!src.includes('className:"mng-sel-tikz"')) {
   replaceExact("Selection-bar Graph Export TikZ button", selBarEditAnchor, selBarGraphTikzBtn);
 } else {
   console.log("[OK] Selection-bar Graph Export TikZ button already present");
@@ -2098,6 +2122,31 @@ if (src.includes(sjKernelOldBad)) {
   console.log("[OK] TDZ-safe window.__mnGraphKernel registration already present");
 }
 
+// 9. Bidirectional TikZ-to-Graph support in Noe (Mã TikZ dialog), insertFigure, and uC (ProblemDialog safety)
+const noeOld = `function Noe({style:e,mode:t,opened:n,render:o,trace:s,onMode:i,onFigure:r,onImage:a,onClose:l}){const c=tt(),[u,p]=D.useState(n??""),[d,m]=D.useState(t),g=z=>{m(z),i(z)},v=d==="image",[y,k]=D.useState(!1),w=D.useMemo(()=>u.trim()?uC(u,e,()=>nt(),()=>""):null,[u,e]),[x,S]=D.useState({}),[j,T]=D.useState({}),C=x[u],_=j[u];D.useEffect(()=>{if(!(v?o&&_===void 0:s&&C===void 0)||!u.trim())return;let $=!0;const B=setTimeout(()=>{v&&o?U5(o,u,"").then(F=>$&&T(K=>({...K,[u]:F instanceof Error?Lc(F):F}))):s&&lE(s,u).then(F=>$&&S(K=>({...K,[u]:F instanceof Error?{error:Lc(F)}:F})))},V5);return()=>{$=!1,clearTimeout(B)}},[v,o,s,u,v?_===void 0:C===void 0]);const E=(z,$)=>{if(!z||typeof $!="string")return z;const B=Toe(z,xoe($),e,()=>nt(),()=>"");return qh(B)?B:z},P=D.useMemo(()=>E(w,C),[w,C,e]),L=!v&&P&&qh(P)?P:null,O=D.useRef(null);D.useEffect(()=>{const z=O.current,$=z==null?void 0:z.getContext("2d"),B=L&&qh(L);if(!z||!$)return;const F=z.clientWidth||600,K=320,H=window.devicePixelRatio||1;if(z.width=Math.round(F*H),z.height=Math.round(K*H),$.setTransform(H,0,0,H,0,0),$.clearRect(0,0,F,K),!L||!B)return;const R=Math.min((F-60)/Math.max(.5,B.x1-B.x0),(K-60)/Math.max(.5,B.y1-B.y0)),q=g9(L,R,{x:F/2,y:K/2});gd($,{points:Object.fromEntries(q.points.map(U=>[U.id,U])),shapes:q.shapes})});const G=async()=>{if(v&&!o)return;if(k(!0),v&&o){const B=await U5(o,u,"");k(!1),B instanceof Error?T(F=>({...F,[u]:Lc(B)})):a(B,u);return}let z=C;if(s&&z===void 0){const B=await lE(s,u);z=B instanceof Error?{error:Lc(B)}:B}k(!1);const $=E(w,z);$&&qh($)&&r($)},Z=!v&&!!s&&!!u.trim()&&C===void 0,X=typeof C=="string"?[]:(w==null?void 0:w.skipped)??[];return h.jsxs(h.Fragment,{children:[(o||n!==void 0)&&h.jsx("div",{className:"problem-modes mn-prob-topbar",children:h.jsxs("button",{type:"button",className:` + "`mn-onoff-pill mn-onoff-tikz${d===\"image\"?\" is-on\":\"\"}`" + `,role:"switch","aria-checked":d==="image","aria-label":c.tikzModes,title:` + "`Bấm để đổi sang ${d===\"edit\"?c.tikzModeImage:c.tikzModeEdit}`" + `,onClick:()=>g(d==="edit"?"image":"edit"),children:[h.jsx("span",{className:"mn-onoff-knob","aria-hidden":!0}),h.jsx("span",{className:"mn-onoff-txt",children:d==="edit"?c.tikzModeEdit:c.tikzModeImage})]})}),h.jsx("label",{htmlFor:"tikz-code",children:c.tikzCode}),h.jsx("textarea",{id:"tikz-code",className:"problem-tex",value:u,placeholder:c.tikzPlaceholder,spellCheck:!1,autoFocus:!0,onChange:z=>p(z.target.value)}),h.jsx("p",{className:"help",children:v?c.tikzImageHelp:s?c.tikzEditTex:c.tikzHelp}),v?h.jsxs(h.Fragment,{children:[!o&&h.jsx("p",{className:"help",children:c.tikzImageNoTex}),o&&u.trim()&&_===void 0&&h.jsx("p",{className:"help",children:c.tikzDrawing}),typeof _=="string"&&h.jsx("p",{className:"error",children:_}),typeof _=="object"&&h.jsx("img",{className:"typst-preview",src:_.src,alt:""})]}):h.jsxs(h.Fragment,{children:[Z&&h.jsx("p",{className:"help",children:c.tikzTracing}),typeof C=="string"&&L&&h.jsx("p",{className:"help",children:c.tikzTraced}),typeof C=="object"&&h.jsx("p",{className:"error",children:c.tikzTraceFailed(C.error)}),w&&!L&&!Z&&h.jsx("p",{className:"error",children:c.tikzNothing}),X.length>0&&h.jsx("p",{className:"help",children:c.tikzSkipped(X.join(", "))})]}),h.jsx("canvas",{ref:O,className:"tikz-preview",hidden:!L}),h.jsxs("div",{className:"dialog-actions",children:[h.jsx("button",{onClick:l,children:c.cancel}),v?h.jsx("button",{className:"primary",disabled:!o||!u.trim()||y,onClick:()=>void G(),children:n!==void 0?c.done:c.tikzInsertImage}):h.jsx("button",{className:"primary",disabled:!u.trim()||y||!L&&!Z,onClick:()=>void G(),children:c.tikzInsert})]})]})}`;
+const noeNew = `function Noe({style:e,mode:t,opened:n,render:o,trace:s,onMode:i,onFigure:r,onImage:a,onClose:l}){const c=tt(),[u,p]=D.useState(n??""),[d,m]=D.useState(t),g=z=>{m(z),i(z)},v=d==="image",[y,k]=D.useState(!1),mnG=D.useMemo(()=>{if(!u.trim())return null;const ex=typeof window!=="undefined"?window.MinNoteTikzExport:null;return ex&&typeof ex.isGraphTikz==="function"&&typeof ex.parseTikzToGraph==="function"&&ex.isGraphTikz(u)?ex.parseTikzToGraph(u):null},[u]),w=D.useMemo(()=>u.trim()&&!mnG?uC(u,e,()=>nt(),()=>""):null,[u,e,mnG]),[x,S]=D.useState({}),[j,T]=D.useState({}),C=x[u],_=j[u];D.useEffect(()=>{if((!v&&mnG)||!(v?o&&_===void 0:s&&C===void 0)||!u.trim())return;let $=!0;const B=setTimeout(()=>{v&&o?U5(o,u,"").then(F=>$&&T(K=>({...K,[u]:F instanceof Error?Lc(F):F}))):s&&lE(s,u).then(F=>$&&S(K=>({...K,[u]:F instanceof Error?{error:Lc(F)}:F})))},V5);return()=>{$=!1,clearTimeout(B)}},[v,o,s,u,mnG,v?_===void 0:C===void 0]);const E=(z,$)=>{if(!z||typeof $!="string")return z;const B=Toe(z,xoe($),e,()=>nt(),()=>"");return qh(B)?B:z},P=D.useMemo(()=>E(w,C),[w,C,e]),L=!v&&!mnG&&P&&qh(P)?P:null,O=D.useRef(null);D.useEffect(()=>{const z=O.current,$=z==null?void 0:z.getContext("2d");if(!z||!$)return;const F=z.clientWidth||600,K=320,H=Math.max(2,window.devicePixelRatio||1);if(z.width=Math.round(F*H),z.height=Math.round(K*H),$.setTransform(H,0,0,H,0,0),$.clearRect(0,0,F,K),!v&&mnG){t9($,{...mnG,x:0,y:0,w:F,h:K});return}const B=L&&qh(L);if(!L||!B)return;const R=Math.min((F-60)/Math.max(.5,B.x1-B.x0),(K-60)/Math.max(.5,B.y1-B.y0)),q=g9(L,R,{x:F/2,y:K/2});gd($,{points:Object.fromEntries(q.points.map(U=>[U.id,U])),shapes:q.shapes})});const G=async()=>{if(v&&!o)return;if(!v&&mnG){r({__isGraph:!0,graph:mnG});return}if(k(!0),v&&o){const B=await U5(o,u,"");k(!1),B instanceof Error?T(F=>({...F,[u]:Lc(B)})):a(B,u);return}let z=C;if(s&&z===void 0){const B=await lE(s,u);z=B instanceof Error?{error:Lc(B)}:B}k(!1);const $=E(w,z);$&&qh($)&&r($)},Z=!v&&!mnG&&!!s&&!!u.trim()&&C===void 0,X=typeof C=="string"||mnG?[]:(w==null?void 0:w.skipped)??[];return h.jsxs(h.Fragment,{children:[(o||n!==void 0)&&h.jsx("div",{className:"problem-modes mn-prob-topbar",children:h.jsxs("button",{type:"button",className:` + "`mn-onoff-pill mn-onoff-tikz${d===\"image\"?\" is-on\":\"\"}`" + `,role:"switch","aria-checked":d==="image","aria-label":c.tikzModes,title:` + "`Bấm để đổi sang ${d===\"edit\"?c.tikzModeImage:c.tikzModeEdit}`" + `,onClick:()=>g(d==="edit"?"image":"edit"),children:[h.jsx("span",{className:"mn-onoff-knob","aria-hidden":!0}),h.jsx("span",{className:"mn-onoff-txt",children:d==="edit"?c.tikzModeEdit:c.tikzModeImage})]})}),h.jsx("label",{htmlFor:"tikz-code",children:c.tikzCode}),h.jsx("textarea",{id:"tikz-code",className:"problem-tex",value:u,placeholder:c.tikzPlaceholder,spellCheck:!1,autoFocus:!0,onChange:z=>p(z.target.value)}),h.jsx("p",{className:"help",children:v?c.tikzImageHelp:s?c.tikzEditTex:c.tikzHelp}),v?h.jsxs(h.Fragment,{children:[!o&&h.jsx("p",{className:"help",children:c.tikzImageNoTex}),o&&u.trim()&&_===void 0&&h.jsx("p",{className:"help",children:c.tikzDrawing}),typeof _=="string"&&h.jsx("p",{className:"error",children:_}),typeof _=="object"&&h.jsx("img",{className:"typst-preview",src:_.src,alt:""})]}):h.jsxs(h.Fragment,{children:[mnG&&h.jsx("p",{className:"help",style:{color:"#15803d",fontWeight:600},children:` + "`✓ Đã nhận diện Đồ thị hàm số TikZ (${mnG.fns.length} hàm${(mnG.points||[]).length?` · ${mnG.points.length} điểm`:``}${(mnG.areas||[]).length?` · ${mnG.areas.length} miền tích phân`:``}${(mnG.ineqs||[]).length?` · ${mnG.ineqs.length} miền nghiệm`:``}) — bấm Chèn để tạo Đồ thị chỉnh sửa trực tiếp!`" + `}),Z&&h.jsx("p",{className:"help",children:c.tikzTracing}),typeof C=="string"&&L&&h.jsx("p",{className:"help",children:c.tikzTraced}),typeof C=="object"&&h.jsx("p",{className:"error",children:c.tikzTraceFailed(C.error)}),w&&!L&&!mnG&&!Z&&h.jsx("p",{className:"error",children:c.tikzNothing}),X.length>0&&h.jsx("p",{className:"help",children:c.tikzSkipped(X.join(", "))})]}),h.jsx("canvas",{ref:O,className:"tikz-preview",hidden:!(L||(!v&&mnG))}),h.jsxs("div",{className:"dialog-actions",children:[h.jsx("button",{onClick:l,children:c.cancel}),v?h.jsx("button",{className:"primary",disabled:!o||!u.trim()||y,onClick:()=>void G(),children:n!==void 0?c.done:c.tikzInsertImage}):h.jsx("button",{className:"primary",disabled:!u.trim()||y||(!L&&!mnG&&!Z),onClick:()=>void G(),children:c.tikzInsert})]})]})}`;
+if (src.includes(noeNew)) {
+  console.log("[SKIP] Noe Graph TikZ preview & import already applied");
+} else {
+  replaceExact("Upgrade Noe (Mã TikZ) with live Graph TikZ preview & import", noeOld, noeNew);
+}
+
+const insFigOld = `insertFigure(t){if(typeof t==="string"){`;
+const insFigNew = `insertFigure(t){if(t&&t.__isGraph&&t.graph){this.insertItem({...t.graph,id:nt(),type:"graph",x:0,y:0});return}if(typeof t==="string"){`;
+if (src.includes("if(t&&t.__isGraph&&t.graph)")) {
+  console.log("[SKIP] insertFigure Graph TikZ handler already applied");
+} else {
+  replaceExact("Handle __isGraph payload in insertFigure", insFigOld, insFigNew);
+}
+
+const uCOld = `function uC(e,t,n,o,s=""){const i=new Set;let r=Zee(e);const a=/\\\\begin\\{tikzpicture\\}/.exec(r);`;
+const uCNew = `function uC(e,t,n,o,s=""){const i=new Set;let r=Zee(e);if(/\\\\begin\\s*\\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\\}|\\\\addplot\\b|\\bplot\\s*(?:\\[[^\\]]*\\])?\\s*\\(\\s*\\\\x\\s*,/i.test(r))i.add("plot");const a=/\\\\begin\\{tikzpicture\\}/.exec(r);`;
+if (src.includes('i.add("plot");const a=/\\\\begin\\{tikzpicture\\}/')) {
+  console.log("[SKIP] uC graph plot skipped guard already applied");
+} else {
+  replaceExact("Mark graph plot statements as skipped in uC (ProblemDialog safety)", uCOld, uCNew);
+}
+
 fs.writeFileSync(jsPath, src, "utf8");
-console.log("[DONE] Successfully applied all v0.0.9.27/v0.0.9.29 patches!");
+console.log("[DONE] Successfully applied all v0.0.9.27/v0.0.9.30 patches!");
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */
