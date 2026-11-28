@@ -82,7 +82,12 @@ html.dark {
 .board[data-cursor="handPen"] .board-scroller[data-tool="space"],
 .board[data-cursor="handPen"] .board-scroller[data-tool="eraser"],
 .board[data-cursor="handPen"] .board-scroller.no-pointer,
-.board[data-cursor="handPen"] .board-scroller.no-pointer * {
+.board[data-cursor="handPen"] .board-scroller.no-pointer *,
+/* 10 mẫu con trỏ SVG (minnote-cursor-presets.js): bút chì, bút máy, dạ quang, phấn, thước, compa, tâm ngắm, laser, kính lúp, ngón tay */
+.board[data-cursor^="mn-"] .board-scroller,
+.board[data-cursor^="mn-"] .board-scroller[data-tool],
+.board[data-cursor^="mn-"] .board-scroller.no-pointer,
+.board[data-cursor^="mn-"] .board-scroller.no-pointer * {
   cursor: var(--board-cursor, default) !important;
 }
 

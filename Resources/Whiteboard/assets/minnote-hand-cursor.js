@@ -201,12 +201,45 @@
     return entry;
   }
 
-  function getNativeCursorCss(scale) {
+  // 10 mẫu con trỏ SVG (minnote-cursor-presets.js) dùng chung đường đi với Tay cầm bút.
+  function presets() {
+    const P = typeof window !== 'undefined' ? window.MinNoteCursorPresets : null;
+    return P && typeof P.has === 'function' ? P : null;
+  }
+
+  function isPresetKind(kind) {
+    const P = presets();
+    return !!(P && P.has(kind));
+  }
+
+  /** Con trỏ dạng ảnh (luôn hiện, vẽ lại khi rê bút cảm ứng): Tay cầm bút + 10 mẫu. */
+  function isImageKind(kind) {
+    return kind === 'handPen' || isPresetKind(kind);
+  }
+
+  function currentKind() {
+    if (typeof window.__mnGetBoardCursor === 'function') return window.__mnGetBoardCursor();
+    const boardEl = typeof document !== 'undefined' ? document.querySelector('main.board') : null;
+    if (boardEl && boardEl.dataset.cursor) return boardEl.dataset.cursor;
+    try { return localStorage.getItem('cursor') || 'pen'; } catch (_) { return 'pen'; }
+  }
+
+  function getNativeCursorCss(scale, kind) {
+    const k = kind || currentKind();
+    if (isPresetKind(k)) {
+      const e = presets().cursorEntry(k, scale);
+      if (e) return e.css;
+    }
     ensureImages();
     return buildScaledCursorEntry(scale).css;
   }
 
-  function getTabletCursorInfo(scale) {
+  function getTabletCursorInfo(scale, kind) {
+    const k = kind || currentKind();
+    if (isPresetKind(k)) {
+      const e = presets().cursorEntry(k, scale);
+      if (e) return e;
+    }
     ensureImages();
     return buildScaledCursorEntry(scale);
   }
@@ -224,8 +257,8 @@
   function refreshBoardCursorVar() {
     if (typeof document === 'undefined') return;
     const boardEl = document.querySelector('main.board');
-    if (boardEl && boardEl.dataset.cursor === 'handPen') {
-      boardEl.style.setProperty('--board-cursor', getNativeCursorCss(getCurrentCursorScale()));
+    if (boardEl && isImageKind(boardEl.dataset.cursor)) {
+      boardEl.style.setProperty('--board-cursor', getNativeCursorCss(getCurrentCursorScale(), boardEl.dataset.cursor));
       const sc = boardEl.querySelector('.board-scroller');
       if (sc) {
         if (sc.style.cursor) sc.style.cursor = '';
@@ -269,14 +302,7 @@
   let lastTipY = null;
 
   function isLive() {
-    if (typeof window.__mnGetBoardCursor === 'function') {
-      return window.__mnGetBoardCursor() === 'handPen';
-    }
-    if (typeof document !== 'undefined') {
-      const boardEl = document.querySelector('main.board');
-      if (boardEl && boardEl.dataset.cursor) return boardEl.dataset.cursor === 'handPen';
-    }
-    try { return localStorage.getItem('cursor') === 'handPen'; } catch (_) { return false; }
+    return isImageKind(currentKind());
   }
 
   function updateToolbarButtons() {
@@ -301,28 +327,16 @@
     });
   }
 
-  function setLive(enabled) {
+  const HAND_TOAST = '✍ Con trỏ chuột: Tay cầm bút (chỉnh cỡ trong Cài đặt)';
+  const OFF_TOAST = 'Đã chuyển về con trỏ bút mặc định';
+
+  /** Đặt con trỏ bảng viết (lưu localStorage "cursor") + nhớ con trỏ thường để tắt về sau. */
+  function applyBoardCursor(nextCursor) {
     ensureImages();
-    const want = !!enabled;
-    const cur = (typeof window.__mnGetBoardCursor === 'function')
-      ? window.__mnGetBoardCursor()
-      : (localStorage.getItem('cursor') || 'pen');
-
-    let nextCursor = 'pen';
-    if (want) {
-      if (cur && cur !== 'handPen') {
-        try { localStorage.setItem(STORAGE_PREV_CURSOR_KEY, cur); } catch (_) {}
-      }
-      nextCursor = 'handPen';
-    } else {
-      let prev = 'pen';
-      try {
-        const saved = localStorage.getItem(STORAGE_PREV_CURSOR_KEY);
-        if (saved && saved !== 'handPen') prev = saved;
-      } catch (_) {}
-      nextCursor = prev;
+    const cur = currentKind();
+    if (isImageKind(nextCursor) && cur && !isImageKind(cur)) {
+      try { localStorage.setItem(STORAGE_PREV_CURSOR_KEY, cur); } catch (_) {}
     }
-
     if (typeof window.__mnSetBoardCursor === 'function') {
       window.__mnSetBoardCursor(nextCursor);
     } else {
@@ -330,8 +344,8 @@
       const boardEl = document.querySelector('main.board');
       if (boardEl) {
         boardEl.dataset.cursor = nextCursor;
-        if (nextCursor === 'handPen') {
-          boardEl.style.setProperty('--board-cursor', getNativeCursorCss(getCurrentCursorScale()));
+        if (isImageKind(nextCursor)) {
+          boardEl.style.setProperty('--board-cursor', getNativeCursorCss(getCurrentCursorScale(), nextCursor));
         }
       }
     }
@@ -344,15 +358,43 @@
       refreshBoardCursorVar();
       updateToolbarButtons();
     }, 0);
+  }
 
-    if (typeof window.showToast === 'function') {
-      window.showToast(want ? '✍ Con trỏ chuột: Tay cầm bút (chỉnh cỡ trong Cài đặt)' : 'Đã chuyển về con trỏ bút mặc định');
-    }
+  function toast(msg) {
+    if (typeof window.showToast === 'function') window.showToast(msg);
+  }
+
+  function previousPlainCursor() {
+    try {
+      const saved = localStorage.getItem(STORAGE_PREV_CURSOR_KEY);
+      if (saved && !isImageKind(saved)) return saved;
+    } catch (_) {}
+    return 'pen';
+  }
+
+  function setLive(enabled) {
+    const want = !!enabled;
+    applyBoardCursor(want ? 'handPen' : previousPlainCursor());
+    toast(want ? HAND_TOAST : OFF_TOAST);
     return want;
   }
 
+  /** Chọn một mẫu con trỏ dạng ảnh ('handPen' | 'mn-*'); trả về id đã đặt hoặc null nếu không hợp lệ. */
+  function setPreset(kind) {
+    if (!isImageKind(kind)) return null;
+    applyBoardCursor(kind);
+    const P = presets();
+    toast(P ? P.toastText(kind) : HAND_TOAST);
+    return kind;
+  }
+
+  /** Nút "Tay bút": Tay cầm bút → 10 mẫu → tắt (về con trỏ thường trước đó) → … */
   function toggleLive() {
-    return setLive(!isLive());
+    const P = presets();
+    const cur = currentKind();
+    const next = P ? P.nextInCycle(cur) : (isImageKind(cur) ? null : 'handPen');
+    if (next === null) return setLive(false);
+    return setPreset(next) !== null;
   }
 
   function setReplay(enabled) {
@@ -386,7 +428,9 @@
     return replayFigure;
   }
 
-  function getNativeTipMetrics(scale) {
+  function getNativeTipMetrics(scale, kind) {
+    const k = kind || currentKind();
+    if (isPresetKind(k)) return presets().tipMetrics(k, scale);
     const img = getDrawableImage();
     const h = heightForScale(scale);
     const aspect = (img && img.naturalHeight > 0) ? (img.naturalWidth / img.naturalHeight) : DEFAULT_ASPECT;
@@ -397,10 +441,15 @@
   /**
    * Paint compact hand-pen right at native canvas cursor origin (0, 0) for stylus hover/draw (`paintPenTip`).
    */
-  function paintNativeTip(ctx, scale) {
+  function paintNativeTip(ctx, scale, kind) {
+    const k = kind || currentKind();
+    if (isPresetKind(k)) {
+      presets().paintTip(ctx, k, scale);
+      return;
+    }
     const img = getDrawableImage();
     if (!ctx || !img || (!img.complete && !imgReady) || !img.naturalWidth) return;
-    const { w, h, nibX, nibY } = getNativeTipMetrics(scale);
+    const { w, h, nibX, nibY } = getNativeTipMetrics(scale, 'handPen');
     const isDark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
     const sprite = getShadowedReplaySprite(img, isDark);
     if (sprite) {
@@ -556,6 +605,16 @@
   function init() {
     ensureImages();
     applyDefaultHandMigration();
+    const P = presets();
+    if (P) {
+      P.onImageReady(() => {
+        refreshBoardCursorVar();
+        // Vẽ lại để hình mẫu hiện ngay khi đang rê bút cảm ứng (paintTip bỏ qua lúc ảnh chưa nạp xong).
+        const b = window.__minnoteBoard || window.__noteRendererEditor || (window.__meaBoardRef && window.__meaBoardRef.current);
+        if (b && typeof b.redraw === 'function') { try { b.redraw(); } catch (_) {} }
+      });
+      if (isPresetKind(currentKind())) P.ensureImage(currentKind());
+    }
     updateToolbarButtons();
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', () => {
@@ -570,9 +629,11 @@
           setTimeout(bindObs, 200);
           return;
         }
-        // Re-sync default handPen once React board bridge has mounted
-        if (localStorage.getItem('cursor') === 'handPen' && boardEl.dataset.cursor !== 'handPen' && typeof window.__mnSetBoardCursor === 'function') {
-          window.__mnSetBoardCursor('handPen');
+        // Re-sync saved image cursor (handPen / mn-*) once React board bridge has mounted
+        let saved = null;
+        try { saved = localStorage.getItem('cursor'); } catch (_) {}
+        if (isImageKind(saved) && boardEl.dataset.cursor !== saved && typeof window.__mnSetBoardCursor === 'function') {
+          window.__mnSetBoardCursor(saved);
         }
         refreshBoardCursorVar();
         const obs = new MutationObserver(() => {
@@ -596,7 +657,9 @@
   window.MinNoteHandCursor = {
     toggleLive,
     setLive,
+    setPreset,
     isLive,
+    isImageKind,
     toggleReplay,
     setReplay,
     isReplay,
