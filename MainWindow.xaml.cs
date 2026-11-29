@@ -98,6 +98,9 @@ namespace MinNote
         private UpdateInfo? _availableUpdate;
         private bool _isUpdateFlowActive;
         private MandatoryUpdateDialog? _activeMandatoryUpdateDialog;
+        private readonly System.Windows.Threading.DispatcherTimer _updateCheckTimer = new() { Interval = TimeSpan.FromMinutes(3) };
+        private int _isCheckingUpdates;
+        private DateTime _lastUpdateCheckUtc = DateTime.MinValue;
         private bool _isDirty;
         private bool _allowCloseNow;
         private bool _isHandlingClose;
@@ -215,6 +218,7 @@ namespace MinNote
                 Log("Window Closed");
                 try { _licenseTimer.Stop(); } catch { }
                 try { _trialTickTimer.Stop(); } catch { }
+                try { _updateCheckTimer.Stop(); } catch { }
                 try { MatrixExamSyncService.Instance.SyncChanged -= OnMeaSyncChanged; } catch { }
                 try { MatrixExamSyncService.Instance.Dispose(); } catch { }
                 try { WvWhiteboard?.Dispose(); } catch { }
@@ -234,51 +238,87 @@ namespace MinNote
             // Khởi chạy ngầm WebView2 ngay từ constructor để loại bỏ hoàn toàn độ trễ
             _ = InitializeWhiteboardAsync();
 
-            // Tự động kiểm tra bản cập nhật mới ngay khi mở cửa sổ và hiện hộp thoại bắt buộc cập nhật (không nút thoát)
+            // Tự động kiểm tra bản cập nhật mới ngay khi mở cửa sổ, định kỳ mỗi 3 phút và khi quay lại cửa sổ
             Loaded += (_, _) => _ = CheckForUpdateOnStartupAsync();
+            _updateCheckTimer.Tick += (_, _) => _ = CheckForUpdateInBackgroundAsync("periodic");
+            _updateCheckTimer.Start();
+            Activated += (_, _) =>
+            {
+                if (IsLoaded && !_isUpdateFlowActive && (DateTime.UtcNow - _lastUpdateCheckUtc).TotalSeconds >= 45)
+                {
+                    _ = CheckForUpdateInBackgroundAsync("activated");
+                }
+            };
         }
+
+        private bool HasActiveModalOwnedWindow() =>
+            OwnedWindows.Cast<Window>().Any(w =>
+                w.IsVisible &&
+                w is not MandatoryUpdateDialog &&
+                (w is ActivationDialog or ExitConfirmDialog or MinNoteDialog));
 
         private async Task CheckForUpdateOnStartupAsync()
         {
-            int[] retryDelaysMs = new[] { 1000, 15000 };
+            int[] retryDelaysMs = new[] { 600, 10000, 30000 };
             for (int attempt = 0; attempt < retryDelaysMs.Length; attempt++)
             {
-                try
+                await Task.Delay(retryDelaysMs[attempt]);
+                if (!IsLoaded || _isUpdateFlowActive) return;
+
+                bool completedWithoutError = await CheckForUpdateInBackgroundAsync($"startup_{attempt + 1}");
+                if (completedWithoutError || _isUpdateFlowActive) return;
+            }
+        }
+
+        /// <summary>Trả về true nếu đã kiểm tra xong (có hoặc không có bản mới), false nếu lỗi mạng để startup có thể thử lại.</summary>
+        private async Task<bool> CheckForUpdateInBackgroundAsync(string trigger)
+        {
+            if (!IsLoaded || _isUpdateFlowActive) return true;
+            if (Interlocked.CompareExchange(ref _isCheckingUpdates, 1, 0) != 0) return true;
+
+            try
+            {
+                _lastUpdateCheckUtc = DateTime.UtcNow;
+                string curVer = GitHubUpdateService.Instance.CurrentVersion;
+                Log($"[Update] Checking ({trigger}) current=v{curVer}");
+
+                var update = await GitHubUpdateService.Instance.CheckForUpdatesAsync();
+                if (!IsLoaded) return true;
+                if (update == null)
                 {
-                    await Task.Delay(retryDelaysMs[attempt]);
-                    if (!IsLoaded || _isUpdateFlowActive) return;
-
-                    var update = await GitHubUpdateService.Instance.CheckForUpdatesAsync();
-                    if (!IsLoaded) return;
-                    if (update == null)
-                    {
-                        // Đang ở phiên bản mới nhất → không cần thử lại
-                        return;
-                    }
-
-                    // Nếu đang mở hộp thoại con khác (VD: Kích hoạt bản quyền), chờ đóng xong rồi mới hiện hộp thoại cập nhật
-                    while (IsLoaded && !_isUpdateFlowActive)
-                    {
-                        bool hasOtherModal = await Dispatcher.InvokeAsync(() => OwnedWindows.Count > 0);
-                        if (!hasOtherModal) break;
-                        await Task.Delay(400);
-                    }
-
-                    if (!IsLoaded || _isUpdateFlowActive) return;
-
-                    await Dispatcher.InvokeAsync(() =>
-                    {
-                        if (!IsLoaded || _isUpdateFlowActive) return;
-                        _availableUpdate = update;
-                        ApplyAvailableUpdateHighlight(update);
-                        ShowMandatoryUpdateDialog(update);
-                    });
-                    return;
+                    Log($"[Update] Up to date ({trigger}): v{curVer}");
+                    return true;
                 }
-                catch (Exception ex)
+
+                Log($"[Update] New version found ({trigger}): v{update.Version} (current v{curVer}) -> opening mandatory auto-update dialog");
+
+                // Chỉ chờ hộp thoại modal thật sự (không bị chặn bởi thanh nổi quay màn hình)
+                while (IsLoaded && !_isUpdateFlowActive)
                 {
-                    Log($"Startup update check attempt {attempt + 1} skipped: {ex.Message}");
+                    bool hasOtherModal = await Dispatcher.InvokeAsync(HasActiveModalOwnedWindow);
+                    if (!hasOtherModal) break;
+                    await Task.Delay(400);
                 }
+
+                if (!IsLoaded || _isUpdateFlowActive) return true;
+
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    if (!IsLoaded || _isUpdateFlowActive) return;
+                    _availableUpdate = update;
+                    ApplyAvailableUpdateHighlight(update);
+                    ShowMandatoryUpdateDialog(update, autoStartDelaySeconds: 3);
+                });
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Log($"[Update] Check ({trigger}) skipped: {ex.Message}");
+                return false;
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isCheckingUpdates, 0);
             }
         }
 
@@ -3538,7 +3578,7 @@ namespace MinNote
                 {
                     _availableUpdate = update;
                     ApplyAvailableUpdateHighlight(update);
-                    ShowMandatoryUpdateDialog(update);
+                    ShowMandatoryUpdateDialog(update, autoStartDelaySeconds: 0);
                 }
                 else
                 {
@@ -3566,7 +3606,7 @@ namespace MinNote
             }
         }
 
-        private void ShowMandatoryUpdateDialog(UpdateInfo update)
+        private void ShowMandatoryUpdateDialog(UpdateInfo update, int autoStartDelaySeconds = 3)
         {
             if (!IsLoaded || _isUpdateFlowActive) return;
 
@@ -3620,7 +3660,8 @@ namespace MinNote
                     }
 
                     return true;
-                })
+                },
+                autoStartDelaySeconds: autoStartDelaySeconds)
             {
                 Owner = this
             };

@@ -77,9 +77,12 @@ test('3. Failed download or cancelled UAC keeps dialog open with retry prompt (n
   assert(cs.includes('PanelError.Visibility = Visibility.Visible'), 'Must show inline error banner on failure');
 });
 
-test('4. MainWindow automatically checks and shows MandatoryUpdateDialog on startup', () => {
+test('4. MainWindow automatically checks on startup, periodically (3 min), and on window activation', () => {
   assert(mainCs.includes('Loaded += (_, _) => _ = CheckForUpdateOnStartupAsync();'), 'Must hook startup check on Loaded');
-  assert(/CheckForUpdateOnStartupAsync[\s\S]*?ShowMandatoryUpdateDialog\(update\)/.test(mainCs), 'Startup check must call ShowMandatoryUpdateDialog');
+  assert(mainCs.includes('_updateCheckTimer.Tick += (_, _) => _ = CheckForUpdateInBackgroundAsync("periodic");'), 'Must hook periodic update timer');
+  assert(mainCs.includes('CheckForUpdateInBackgroundAsync("activated")'), 'Must re-check on window activation');
+  assert(/CheckForUpdateInBackgroundAsync[\s\S]*?ShowMandatoryUpdateDialog\(update,\s*autoStartDelaySeconds:\s*3\)/.test(mainCs), 'Background check must open MandatoryUpdateDialog with 3s auto-start');
+  assert(cs.includes('BeginAutoStartIfConfigured') && cs.includes('_autoStartTimer'), 'MandatoryUpdateDialog must auto-start countdown without requiring user click');
   assert(!mainCs.includes('ShowUpdatePromptDialog'), 'Old dismissable ShowUpdatePromptDialog must be removed');
   const updateRegionIdx = mainCs.indexOf('private async void BtnUpdateTop_Click');
   const updateRegion = mainCs.slice(updateRegionIdx, updateRegionIdx + 4500);

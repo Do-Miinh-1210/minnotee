@@ -23,6 +23,7 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using MinNote.Services;
 
 namespace MinNote.Views
@@ -48,6 +49,9 @@ namespace MinNote.Views
         private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         private readonly MandatoryUpdateInstallHandler _installHandler;
+        private readonly int _autoStartDelaySeconds;
+        private DispatcherTimer? _autoStartTimer;
+        private int _countdownRemaining;
         private HwndSource? _hwndSource;
         private bool _allowClose;
         private bool _isUpdating;
@@ -58,10 +62,12 @@ namespace MinNote.Views
         public MandatoryUpdateDialog(
             UpdateInfo update,
             string currentVersion,
-            MandatoryUpdateInstallHandler installHandler)
+            MandatoryUpdateInstallHandler installHandler,
+            int autoStartDelaySeconds = 3)
         {
             InitializeComponent();
             _installHandler = installHandler ?? throw new ArgumentNullException(nameof(installHandler));
+            _autoStartDelaySeconds = autoStartDelaySeconds;
 
             double maxWinHeight = Math.Max(400, Math.Min(600, SystemParameters.WorkArea.Height - 72));
             MaxHeight = maxWinHeight;
@@ -78,10 +84,73 @@ namespace MinNote.Views
                 ? "Bản cập nhật mới đã sẵn sàng để tải xuống và cài đặt tự động."
                 : cleanNotes;
 
+            if (_autoStartDelaySeconds > 0)
+            {
+                _countdownRemaining = _autoStartDelaySeconds;
+                TxtNoticeText.Text = $"Phiên bản MinNote đã cũ. Ứng dụng sẽ tự động tải và cài đặt sau {_countdownRemaining} giây…";
+                BtnUpdateNow.Content = $"Cập nhật ngay ({_countdownRemaining}s)";
+            }
+            else if (_autoStartDelaySeconds == 0)
+            {
+                TxtNoticeText.Text = "Phiên bản MinNote đã cũ. Đang tự động tải và cài đặt bản mới nhất…";
+                BtnUpdateNow.Content = "Đang cập nhật…";
+            }
+            else
+            {
+                TxtNoticeText.Text = "Phiên bản MinNote bạn đang sử dụng đã cũ. Vui lòng cập nhật lên phiên bản mới nhất để tiếp tục sử dụng ứng dụng.";
+                BtnUpdateNow.Content = "Cập nhật ngay";
+            }
+
             Loaded += (_, _) =>
             {
                 try { BtnUpdateNow.Focus(); } catch { }
+                BeginAutoStartIfConfigured();
             };
+        }
+
+        private void BeginAutoStartIfConfigured()
+        {
+            if (_isUpdating || _allowClose || _autoStartDelaySeconds < 0) return;
+
+            if (_autoStartDelaySeconds == 0)
+            {
+                _ = StartUpdateAsync();
+                return;
+            }
+
+            StopAutoStartTimer();
+            _countdownRemaining = _autoStartDelaySeconds;
+            _autoStartTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _autoStartTimer.Tick += (_, _) =>
+            {
+                if (_isUpdating || _allowClose)
+                {
+                    StopAutoStartTimer();
+                    return;
+                }
+
+                _countdownRemaining--;
+                if (_countdownRemaining > 0)
+                {
+                    TxtNoticeText.Text = $"Phiên bản MinNote đã cũ. Ứng dụng sẽ tự động tải và cài đặt sau {_countdownRemaining} giây…";
+                    BtnUpdateNow.Content = $"Cập nhật ngay ({_countdownRemaining}s)";
+                }
+                else
+                {
+                    StopAutoStartTimer();
+                    _ = StartUpdateAsync();
+                }
+            };
+            _autoStartTimer.Start();
+        }
+
+        private void StopAutoStartTimer()
+        {
+            if (_autoStartTimer != null)
+            {
+                try { _autoStartTimer.Stop(); } catch { }
+                _autoStartTimer = null;
+            }
         }
 
         public static string FormatReleaseNotes(string? raw)
@@ -138,6 +207,7 @@ namespace MinNote.Views
 
         protected override void OnClosed(EventArgs e)
         {
+            StopAutoStartTimer();
             if (_hwndSource != null)
             {
                 try { _hwndSource.RemoveHook(WndProc); } catch { }
@@ -224,11 +294,18 @@ namespace MinNote.Views
             else try { Dispatcher.BeginInvoke(Apply); } catch { }
         }
 
-        private async void BtnUpdateNow_Click(object sender, RoutedEventArgs e)
+        private void BtnUpdateNow_Click(object sender, RoutedEventArgs e)
+        {
+            _ = StartUpdateAsync();
+        }
+
+        private async Task StartUpdateAsync()
         {
             if (_isUpdating) return;
+            StopAutoStartTimer();
             _isUpdating = true;
 
+            TxtNoticeText.Text = "Đang tự động sao lưu, tải và cài đặt MinNote phiên bản mới nhất…";
             PanelError.Visibility = Visibility.Collapsed;
             TxtErrorMessage.Text = string.Empty;
             BtnUpdateNow.IsEnabled = false;
@@ -274,6 +351,7 @@ namespace MinNote.Views
             PbDownload.IsIndeterminate = false;
             PbDownload.Value = 0;
 
+            TxtNoticeText.Text = "Cập nhật bắt buộc chưa hoàn tất. Vui lòng kiểm tra kết nối mạng hoặc cấp quyền cài đặt (UAC) rồi bấm Thử cập nhật lại.";
             TxtErrorMessage.Text = string.IsNullOrWhiteSpace(errorMessage)
                 ? "Cập nhật chưa hoàn tất. Vui lòng kiểm tra kết nối mạng hoặc cấp quyền cài đặt (UAC) và thử lại."
                 : errorMessage;

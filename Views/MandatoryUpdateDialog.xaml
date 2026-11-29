@@ -131,7 +131,8 @@
                                       Data="M 12,2.5 L 20,5.8 L 20,11.6 C 20,16.7 16.5,20.5 12,22 C 7.5,20.5 4,16.7 4,11.6 L 4,5.8 Z M 12,8.5 L 12,13 M 12,16.2 L 12,16.4" />
                             </Canvas>
                         </Viewbox>
-                        <TextBlock Text="Phiên bản MinNote bạn đang sử dụng đã cũ. Vui lòng cập nhật lên phiên bản mới nhất để tiếp tục sử dụng ứng dụng."
+                        <TextBlock x:Name="TxtNoticeText"
+                                   Text="Phiên bản MinNote bạn đang sử dụng đã cũ. Ứng dụng sẽ tự động tải và cài bản mới sau 3 giây…"
                                    FontSize="12.5"
                                    LineHeight="18"
                                    Foreground="#FDE68A"
