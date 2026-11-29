@@ -2920,9 +2920,9 @@
     if (!(domMax > domMin)) return [];
     const ySpan = Math.max(1, ymax - ymin);
     // Rule 5.3: stop domain cleanly just outside [ymin, ymax] (with \clip) to avoid PGF Dimension too large!
-    const pad = Math.min(Math.max(0.18 * ySpan, 0.45), 2.5);
-    const yLo = Math.max(ymin - pad, -40);
-    const yHi = Math.min(ymax + pad, 40);
+    const pad = Math.min(Math.max(0.18 * ySpan, 0.45), Math.max(2.5, 0.25 * ySpan));
+    const yLo = Math.max(ymin - pad, -1500);
+    const yHi = Math.min(ymax + pad, 1500);
     const jumpMax = Math.max(1.5 * ySpan, 10);
 
     const N = 1600;
@@ -3014,6 +3014,17 @@
       if (Math.abs(num / den - val) < 1e-6) {
         const sgn = num < 0 ? '-' : '';
         return `${sgn}\\dfrac{${Math.abs(num)}}{${den}}`;
+      }
+    }
+    // Also snap clean multiples of \pi (e.g. \pi, \pm\dfrac{\pi}{2}, \pm\dfrac{3\pi}{2}, \pm 2\pi)
+    const piRatio = val / Math.PI;
+    for (const den of [1, 2, 3, 4, 6]) {
+      const num = Math.round(piRatio * den);
+      if (num !== 0 && Math.abs((num / den) * Math.PI - val) < 2e-3) {
+        const sgn = num < 0 ? '-' : '';
+        const aNum = Math.abs(num);
+        if (den === 1) return `${sgn}${aNum === 1 ? '' : aNum}\\pi`;
+        return `${sgn}\\dfrac{${aNum === 1 ? '' : aNum}\\pi}{${den}}`;
       }
     }
     return formatMathNumLabel(val, useComma, 3);
@@ -3281,40 +3292,51 @@
     const xAxisLbl = (g.xName && g.xName.trim()) ? g.xName.trim() : 'x';
     const yAxisLbl = (g.yName && g.yName.trim()) ? g.yName.trim() : 'y';
 
-    // Compute faithful scale / xscale & yscale (Rule 9: 4–10 cm width, preserving non-equal aspect ratio when !g.equal!)
-    let scaleVal = null;
-    let xscaleVal = null;
-    let yscaleVal = null;
+    // Compute faithful unit vectors x=...cm, y=...cm (Rule 9: 4–10 cm width/height, works for ANY range!).
+    // Using x=...cm, y=...cm instead of scale=... ensures physical dimensions (2pt axis ticks,
+    // 1pt dots, 9pt label shifts, 4pt hatch spacing) NEVER shrink or distort at small scales!
+    const roundUnitCm = (raw) => {
+      if (!(raw > 0) || !Number.isFinite(raw)) return 1;
+      if (raw >= 0.2) return Math.round(raw * 20) / 20;
+      if (raw >= 0.02) return Math.round(raw * 200) / 200;
+      return Math.max(0.001, Number(raw.toPrecision(2)));
+    };
+    let xUnitCm = 1;
+    let yUnitCm = 1;
     if (o.scaleMode === 'auto') {
       const hasBox = !g.equal && Number(g.w) > 40 && Number(g.h) > 40;
       const boxAspect = hasBox ? (Number(g.w) / Number(g.h)) : (xSpan / ySpan);
-      const unitRatio = (xSpan / ySpan) / Math.max(0.25, Math.min(4, boxAspect)); // >1 means y unit is taller than x unit
+      const unitRatio = (xSpan / ySpan) / Math.max(0.25, Math.min(4, boxAspect));
       if (hasBox && (unitRatio > 1.18 || unitRatio < 0.85)) {
-        const targetW = Math.max(5.5, Math.min(8.5, 7.2));
-        const targetH = Math.max(4.0, Math.min(8.0, targetW / Math.max(0.55, Math.min(2.2, boxAspect))));
-        xscaleVal = Math.max(0.25, Math.min(2.0, Math.round((targetW / xSpan) * 20) / 20));
-        yscaleVal = Math.max(0.25, Math.min(2.0, Math.round((targetH / ySpan) * 20) / 20));
-        if (Math.abs(xscaleVal - yscaleVal) < 0.06) {
-          scaleVal = Math.abs(xscaleVal - 1) > 0.04 ? xscaleVal : null;
-          xscaleVal = null;
-          yscaleVal = null;
-        }
+        const targetW = 7.6;
+        const targetH = Math.max(4.2, Math.min(8.2, targetW / Math.max(0.55, Math.min(2.2, boxAspect))));
+        xUnitCm = Math.min(2.0, roundUnitCm(targetW / xSpan));
+        yUnitCm = Math.min(2.0, roundUnitCm(targetH / ySpan));
+        if (Math.abs(xUnitCm - yUnitCm) / Math.max(xUnitCm, yUnitCm) < 0.08) yUnitCm = xUnitCm;
       } else {
         const domSpan = Math.max(xSpan, ySpan);
         if (domSpan > 9.5) {
-          scaleVal = Math.max(0.35, Math.min(0.95, Math.round((7.2 / domSpan) * 20) / 20));
+          const s = Math.min(0.95, roundUnitCm(8.0 / domSpan));
+          xUnitCm = s;
+          yUnitCm = s;
         } else if (domSpan < 3.6) {
-          scaleVal = Math.min(1.6, Math.round((5.0 / domSpan) * 20) / 20);
+          const s = Math.min(1.6, roundUnitCm(5.2 / domSpan));
+          xUnitCm = s;
+          yUnitCm = s;
         }
       }
     } else if (o.scaleMode && o.scaleMode !== '1') {
       const parsedScale = Number(o.scaleMode);
       if (Number.isFinite(parsedScale) && parsedScale > 0 && Math.abs(parsedScale - 1) > 1e-4) {
-        scaleVal = parsedScale;
+        xUnitCm = parsedScale;
+        yUnitCm = parsedScale;
       }
     }
-    const cmPerX = xscaleVal || scaleVal || 1;
-    const cmPerY = yscaleVal || scaleVal || 1;
+    const scaleVal = (Math.abs(xUnitCm - yUnitCm) < 1e-4 && Math.abs(xUnitCm - 1) > 1e-4) ? xUnitCm : null;
+    const xscaleVal = Math.abs(xUnitCm - yUnitCm) >= 1e-4 ? xUnitCm : null;
+    const yscaleVal = Math.abs(xUnitCm - yUnitCm) >= 1e-4 ? yUnitCm : null;
+    const cmPerX = xUnitCm;
+    const cmPerY = yUnitCm;
 
     // Prepare functions with safe PGF alphabetic identifiers
     const usedFnNames = new Set();
@@ -3525,8 +3547,9 @@
           if (def) { colorMap.set(fe.idx, cname); pLines.push(def); }
         });
       }
+      const pgfHasOrigin = xmin <= 0 && xmax >= 0 && ymin <= 0 && ymax >= 0;
       const axOpts = [
-        'axis lines=middle',
+        `axis lines=${pgfHasOrigin ? 'middle' : 'left'}`,
         `xlabel={$${xAxisLbl}$}`,
         `ylabel={$${yAxisLbl}$}`,
         `xmin=${fmtNum(xmin, 3)}`,
@@ -3665,10 +3688,8 @@
     declParts.push(`ymax=${fmtNum(ymax, 3)};`);
 
     const headerOpts = ['line join=round', 'every node/.style={font=\\normalsize}'];
-    if (xscaleVal && yscaleVal) {
-      headerOpts.push(`xscale=${fmtNum(xscaleVal, 2)}`, `yscale=${fmtNum(yscaleVal, 2)}`);
-    } else if (scaleVal) {
-      headerOpts.push(`scale=${fmtNum(scaleVal, 2)}`);
+    if (Math.abs(xUnitCm - 1) > 1e-4 || Math.abs(yUnitCm - 1) > 1e-4) {
+      headerOpts.push(`x=${fmtNum(xUnitCm, 4)}cm`, `y=${fmtNum(yUnitCm, 4)}cm`);
     }
     headerOpts.push(`declare function={${declParts.join(' ')}}`);
     lines.push(`\\begin{tikzpicture}[${headerOpts.join(', ')}]`);
@@ -3747,8 +3768,8 @@
       }
     };
     const hasOrigin = !g.hideAxes && xmin <= 0 && xmax >= 0 && ymin <= 0 && ymax >= 0;
-    const isTooCloseToOriginX = (x) => hasOrigin && (x < 0 ? (Math.abs(x) * cmPerX < 0.58) : (Math.abs(x) * cmPerX < 0.34));
-    const isTooCloseToOriginY = (y) => hasOrigin && (y < 0 ? (Math.abs(y) * cmPerY < 0.50) : (Math.abs(y) * cmPerY < 0.34));
+    const isTooCloseToOriginX = (x) => hasOrigin && (x < 0 ? (Math.abs(x) * cmPerX < 0.72) : (Math.abs(x) * cmPerX < 0.42));
+    const isTooCloseToOriginY = (y) => hasOrigin && (y < 0 ? (Math.abs(y) * cmPerY < 0.56) : (Math.abs(y) * cmPerY < 0.40));
 
     const pushXLabelUniq = (x, side, tex, priority) => {
       if (Math.abs(x) < 1e-3) return;
@@ -3828,16 +3849,16 @@
       }
     }
 
-    // Axes & Origin (Rule 4.7)
+    // Axes & Origin (Rule 4.7 — gracefully anchor at frame edge when 0 is outside [xmin,xmax] or [ymin,ymax]!)
+    const hasXAxis = ymin <= 0 && ymax >= 0;
+    const hasYAxis = xmin <= 0 && xmax >= 0;
+    const axY = hasXAxis ? 0 : ymin;
+    const axX = hasYAxis ? 0 : xmin;
+    const axYStr = hasXAxis ? '0' : 'ymin';
+    const axXStr = hasYAxis ? '0' : 'xmin';
     if (!g.hideAxes) {
-      const hasXAxis = ymin <= 0 && ymax >= 0;
-      const hasYAxis = xmin <= 0 && xmax >= 0;
-      if (hasXAxis) {
-        lines.push(`\\draw[-Stealth, line width=0.7pt] (xmin,0) -- (xmax,0) node[below]{$${xAxisLbl}$};`);
-      }
-      if (hasYAxis) {
-        lines.push(`\\draw[-Stealth, line width=0.7pt] (0,ymin) -- (0,ymax) node[below left]{$${yAxisLbl}$};`);
-      }
+      lines.push(`\\draw[-Stealth, line width=0.7pt] (xmin,${axYStr}) -- (xmax,${axYStr}) node[below]{$${xAxisLbl}$};`);
+      lines.push(`\\draw[-Stealth, line width=0.7pt] (${axXStr},ymin) -- (${axXStr},ymax) node[below left]{$${yAxisLbl}$};`);
       if (hasXAxis && hasYAxis) {
         lines.push('\\path (0,0) node[below left]{$O$};');
       }
@@ -3872,8 +3893,10 @@
           const a0 = asy.a;
           if (a0.k === 'v') {
             const xs = fmtNum(a0.x, 3);
+            const xLblTex = snapCleanRationalTex(a0.x, useComma);
+            const xSide = (xmax - a0.x) * cmPerX < 1.1 ? 'below left' : 'below right';
             asymPaths.push(`(${xs},ymin) -- (${xs},ymax)`);
-            pushXLabelUniq(a0.x, 'below right', formatMathNumLabel(a0.x, useComma, 3), 2);
+            pushXLabelUniq(a0.x, xSide, xLblTex, 2);
             if (g.asymptoteEqs) {
               const ly = ymax - 0.11 * ySpan;
               // Pick the empty side of x = c near top of frame (away from curve!)
@@ -3882,18 +3905,19 @@
               const distL = Number.isFinite(yL) ? Math.abs(yL - ly) : 99;
               const distR = Number.isFinite(yR) ? Math.abs(yR - ly) : 99;
               const side = (distL > distR && (a0.x - xmin) * cmPerX > 1.4) ? 'left' : 'right';
-              asymEqNodes.push({ x: a0.x, y: ly, side, tex: `x=${formatMathNumLabel(a0.x, useComma, 3)}` });
+              asymEqNodes.push({ x: a0.x, y: ly, side, tex: `x=${xLblTex}` });
             }
           } else if (a0.k === 'h') {
             const ys = fmtNum(a0.y, 3);
+            const yLblTex = snapCleanRationalTex(a0.y, useComma);
             asymPaths.push(`(xmin,${ys}) -- (xmax,${ys})`);
-            pushYLabelUniq(a0.y, 'above left', formatMathNumLabel(a0.y, useComma, 3), 2);
+            pushYLabelUniq(a0.y, 'above left', yLblTex, 2);
             if (g.asymptoteEqs) {
               const lx = xmax - 0.16 * xSpan;
               const yCurve = evalClosestFn(lx);
               // Place y = d on the OPPOSITE side from the approaching curve!
               const side = (Number.isFinite(yCurve) && yCurve > a0.y) ? 'below' : 'above';
-              asymEqNodes.push({ x: lx, y: a0.y, side, tex: `y=${formatMathNumLabel(a0.y, useComma, 3)}` });
+              asymEqNodes.push({ x: lx, y: a0.y, side, tex: `y=${yLblTex}` });
             }
           } else if (a0.k === 's') {
             const yL = a0.a * xmin + a0.b;
@@ -4036,47 +4060,88 @@
       lines.push(`\\draw[-Stealth, line width=0.6pt] (${fmtNum(vc.p1.x, 3)},${fmtNum(vc.p1.y, 3)}) -- (${fmtNum(vc.p2.x, 3)},${fmtNum(vc.p2.y, 3)})${lblPart};`);
     }
 
-    // LAYER 5: Axis Labels, Optional Regular Ticks (with physical-cm anti-collision near O & guides!), Point & Area Labels
-    const tickMarks = [];
+    // LAYER 5: Idiomatic TikZ Axis Ticks (\foreach with physical 2pt ticks immune to x/y scaling!), Labels & Area Values
+    const xTicksLabeled = []; // { valStr, texStr, simple }
+    const xTicksBare = [];    // valStr (tick line only, label handled in \path or omitted near O)
+    const yTicksLabeled = [];
+    const yTicksBare = [];
+
+    const hasAxisDotAt = (ax, ay) => dotCoords.some((d) => Math.hypot((d.x - ax) * cmPerX, (d.y - ay) * cmPerY) < 0.14);
+
     if (o.showTicks && !g.hideAxes) {
       const sx = g.stepX && Number(g.stepX) > 0 ? Number(g.stepX) : niceGraphTickStep(xSpan, 7);
       const sy = g.stepY && Number(g.stepY) > 0 ? Number(g.stepY) : niceGraphTickStep(ySpan, 7);
-      if (ymin <= 0 && ymax >= 0 && xSpan / sx <= 30) {
+      if (xSpan / sx <= 30) {
         for (let xv = Math.ceil((xmin + 0.35 * sx) / sx) * sx; xv <= xmax - 0.55 * sx; xv += sx) {
-          if (Math.abs(xv) < 0.25 * sx) continue;
+          if (hasYAxis && Math.abs(xv) < 0.25 * sx) continue;
+          if (!hasYAxis && Math.abs(xv - axX) * cmPerX < 0.45) continue;
           const xs = fmtNum(xv, 3);
+          const onDot = hasAxisDotAt(xv, axY);
           const nearExisting = axisLabelsX.some((it) => {
             const minCm = /\\d?frac|\\sqrt/.test(it.tex) ? 0.74 : 0.58;
             return Math.abs(it.x - xv) * cmPerX < minCm || Math.abs(it.x - xv) < 0.36 * sx;
           });
           const nearOrigin = isTooCloseToOriginX(xv);
-          tickMarks.push(`(${xs}, 2pt) -- (${xs}, -2pt)`);
+          if (onDot) continue; // Guide foot dot already marks this exact axis point cleanly
           if (!nearExisting && !nearOrigin) {
-            axisLabelsX.push({ x: xv, side: 'below', tex: formatMathNumLabel(xv, useComma, 3), priority: 0 });
+            const texLbl = formatMathNumLabel(xv, useComma, 3);
+            xTicksLabeled.push({ valStr: xs, texStr: texLbl, simple: texLbl === xs });
+          } else {
+            xTicksBare.push(xs);
           }
         }
       }
-      if (xmin <= 0 && xmax >= 0 && ySpan / sy <= 30) {
+      if (ySpan / sy <= 30) {
         for (let yv = Math.ceil((ymin + 0.35 * sy) / sy) * sy; yv <= ymax - 0.55 * sy; yv += sy) {
-          if (Math.abs(yv) < 0.25 * sy) continue;
+          if (hasXAxis && Math.abs(yv) < 0.25 * sy) continue;
+          if (!hasXAxis && Math.abs(yv - axY) * cmPerY < 0.45) continue;
           const ys = fmtNum(yv, 3);
+          const onDot = hasAxisDotAt(axX, yv);
           const nearExisting = axisLabelsY.some((it) => {
             const minCm = /\\d?frac/.test(it.tex) ? 0.88 : 0.56;
             return Math.abs(it.y - yv) * cmPerY < minCm || Math.abs(it.y - yv) < 0.36 * sy;
           });
           const nearOrigin = isTooCloseToOriginY(yv);
-          tickMarks.push(`(2pt, ${ys}) -- (-2pt, ${ys})`);
+          if (onDot) continue;
           if (!nearExisting && !nearOrigin) {
-            axisLabelsY.push({ y: yv, side: 'left', tex: formatMathNumLabel(yv, useComma, 3), priority: 0 });
+            const texLbl = formatMathNumLabel(yv, useComma, 3);
+            yTicksLabeled.push({ valStr: ys, texStr: texLbl, simple: texLbl === ys });
+          } else {
+            yTicksBare.push(ys);
           }
         }
       }
     }
-    if (tickMarks.length) {
-      lines.push(`\\draw[line width=0.5pt] ${tickMarks.join(' ')};`);
-    }
 
-    // Axis coordinate labels (single clean \path statement just like Sample 3!)
+    // Emit ultra-clean idiomatic TikZ \foreach axis ticks (anchor=north/east stays 100% R12/MEA-v5 compliant!)
+    const emitAxisTicks = (labeled, bare, isX) => {
+      const anchorOpt = isX ? 'anchor=north' : 'anchor=east';
+      const segFor = (v) => {
+        if (isX) return hasXAxis ? `(${v},2pt) -- (${v},-2pt)` : `([yshift=2pt]${v},${axYStr}) -- ([yshift=-2pt]${v},${axYStr})`;
+        return hasYAxis ? `(2pt,${v}) -- (-2pt,${v})` : `([xshift=2pt]${axXStr},${v}) -- ([xshift=-2pt]${axXStr},${v})`;
+      };
+      const loopVar = isX ? '\\x' : '\\y';
+      if (labeled.length === 1) {
+        const it = labeled[0];
+        lines.push(`\\draw[line width=0.5pt] ${segFor(it.valStr)} node[${anchorOpt}]{$${it.texStr}$};`);
+      } else if (labeled.length > 1) {
+        if (labeled.every((it) => it.simple)) {
+          lines.push(`\\foreach ${loopVar} in {${labeled.map((it) => it.valStr).join(',')}}{\\draw[line width=0.5pt] ${segFor(loopVar)} node[${anchorOpt}]{$${loopVar}$};}`);
+        } else {
+          const pairs = labeled.map((it) => `${it.valStr}/{${it.texStr}}`).join(', ');
+          lines.push(`\\foreach ${loopVar}/\\lbl in {${pairs}}{\\draw[line width=0.5pt] ${segFor(loopVar)} node[${anchorOpt}]{$\\lbl$};}`);
+        }
+      }
+      if (bare.length === 1) {
+        lines.push(`\\draw[line width=0.5pt] ${segFor(bare[0])};`);
+      } else if (bare.length > 1) {
+        lines.push(`\\foreach ${loopVar} in {${bare.join(',')}}{\\draw[line width=0.5pt] ${segFor(loopVar)};}`);
+      }
+    };
+    emitAxisTicks(xTicksLabeled, xTicksBare, true);
+    emitAxisTicks(yTicksLabeled, yTicksBare, false);
+
+    // Special axis coordinate labels (guide feet, asymptote intercepts, integral bounds)
     const axisNodeParts = [];
     axisLabelsX.sort((a, b) => a.x - b.x);
     axisLabelsY.sort((a, b) => a.y - b.y);
@@ -4108,11 +4173,13 @@
 
     // Optional integral area value labels ($S \approx ...$) placed at the widest unobstructed interior spot!
     if (g.areaValues !== false && areaEntries.length) {
-      // Build list of occupied label anchor boxes in physical cm (origin, axis labels, points)
+      // Build list of occupied label anchor boxes in physical cm (origin, axis labels, ticks, points)
       const busyPtsCm = [];
       if (hasOrigin) busyPtsCm.push({ x: -0.35, y: -0.32, rx: 0.55, ry: 0.42 });
       for (const lx of axisLabelsX) busyPtsCm.push({ x: lx.x * cmPerX, y: (lx.side === 'above' ? 0.36 : -0.36), rx: 0.72, ry: 0.42 });
+      for (const tx of xTicksLabeled) busyPtsCm.push({ x: Number(tx.valStr) * cmPerX, y: -0.36, rx: 0.62, ry: 0.40 });
       for (const ly of axisLabelsY) busyPtsCm.push({ x: (ly.side === 'right' ? 0.68 : -0.68), y: ly.y * cmPerY, rx: 0.92, ry: 0.48 });
+      for (const ty of yTicksLabeled) busyPtsCm.push({ x: -0.58, y: Number(ty.valStr) * cmPerY, rx: 0.70, ry: 0.42 });
       for (const pe of ptEntries) busyPtsCm.push({ x: pe.x * cmPerX, y: pe.y * cmPerY, rx: 0.55, ry: 0.45 });
 
       const areaNodes = [];
@@ -4289,33 +4356,134 @@
         s = s.replace(new RegExp(`\\b${k}\\b`, 'g'), String(v));
       }
     }
-    // Unwrap PGF-specific constructs back to clean MinNote syntax:
-    // 1. cbrt: (sign(u)*pow(abs(u),1/3)) -> cbrt(u)
-    s = s.replace(/\(\s*sign\s*\(([^()]+)\)\s*\*\s*pow\s*\(\s*abs\s*\(\1\)\s*,\s*1\s*\/\s*3\s*\)\s*\)/g, 'cbrt($1)');
-    // 2. log_b: (ln(u)/ln(b)) -> log_b(u)
-    s = s.replace(/\(\s*ln\s*\(([^()]+)\)\s*\/\s*ln\s*\(([0-9]+(?:\.[0-9]+)?)\)\s*\)/g, 'log_$2($1)');
-    // 3. log10(u) -> log(u)
-    s = s.replace(/\blog10\s*\(/g, 'log(');
-    // 4. rad(asin(u)) -> arcsin(u), etc.
-    s = s.replace(/\brad\s*\(\s*asin\s*\(([^()]+)\)\s*\)/g, 'arcsin($1)');
-    s = s.replace(/\brad\s*\(\s*acos\s*\(([^()]+)\)\s*\)/g, 'arccos($1)');
-    s = s.replace(/\brad\s*\(\s*atan\s*\(([^()]+)\)\s*\)/g, 'arctan($1)');
-    // 5. cot: (1/tan((u) r)) -> cot(u)
-    s = s.replace(/\(\s*1\s*\/\s*tan\s*\(\s*(?:\(([^()]+)\)|([^()]+))\s+r\s*\)\s*\)/g, (_, a, b) => `cot(${(a || b).trim()})`);
-    // 6. PGFPlots deg(...): sin(deg(u)) -> sin(u)
-    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*deg\s*\(([^()]+)\)\s*\)/g, '$1($2)');
-    // 7. TikZ radian suffix r: sin((u) r) or sin(x r) -> sin(u) / sin(x)
-    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*\(([^()]+)\)\s+r\s*\)/g, '$1($2)');
-    s = s.replace(/\b(sin|cos|tan|cot|sec|csc)\s*\(\s*([^()]+?)\s+r\s*\)/g, '$1($2)');
-    // 8. pow(a, b) -> (a)^(b)
-    s = s.replace(/\bpow\s*\(\s*([^,()]+)\s*,\s*([^,()]+)\s*\)/g, '($1)^($2)');
-    // 9. Clean redundant parentheses around bare x before ^ : (x)^2 -> x^2
-    s = s.replace(/\(\s*x\s*\)\s*\^/g, 'x^');
-    // 10. Clean outer parens if wrapping entire expr
-    while (s.startsWith('(') && s.endsWith(')') && findMatchingDelim(s, 0, '(', ')') === s.length - 1) {
-      s = s.slice(1, -1).trim();
+    // Unwrap PGF-specific constructs back to clean MinNote syntax (balanced-paren aware for nested exprs like sin(x^2)!):
+    const stripOuterParens = (txt) => {
+      let t = String(txt || '').trim();
+      while (t.startsWith('(') && t.endsWith(')') && findMatchingDelim(t, 0, '(', ')') === t.length - 1) {
+        t = t.slice(1, -1).trim();
+      }
+      return t;
+    };
+
+    // 1. cbrt: (sign(U)*pow(abs(U),1/3)) -> cbrt(U) (handles nested parens inside U!)
+    for (let guard = 0; guard < 12; guard++) {
+      const m = /\(?\s*sign\s*\(/.exec(s);
+      if (!m) break;
+      const signOpen = m.index + m[0].length - 1;
+      const signClose = findMatchingDelim(s, signOpen, '(', ')');
+      if (signClose < 0) break;
+      const u = s.slice(signOpen + 1, signClose).trim();
+      const afterSign = s.slice(signClose + 1);
+      const powM = /^\s*\*\s*pow\s*\(/.exec(afterSign);
+      if (!powM) break;
+      const powOpen = signClose + 1 + powM[0].length - 1;
+      const powClose = findMatchingDelim(s, powOpen, '(', ')');
+      if (powClose < 0) break;
+      const powArgs = splitTopLevelCommas(s.slice(powOpen + 1, powClose), ',');
+      if (powArgs.length !== 2 || !/^1\s*\/\s*3$/.test(powArgs[1].trim())) break;
+      let endIdx = powClose + 1;
+      let startIdx = m.index;
+      if (s[startIdx] === '(' && s[endIdx] === ')') endIdx++;
+      else if (s[startIdx] === '(') startIdx++;
+      s = s.slice(0, startIdx) + `cbrt(${stripOuterParens(u)})` + s.slice(endIdx);
     }
-    // 11. Light readability formatting: 3*x -> 3x (keep * between numbers or before parens/fn)
+
+    // 2. log_b: (ln(U)/ln(base)) -> log_b(U) (handles nested parens inside U!)
+    for (let guard = 0; guard < 12; guard++) {
+      const m = /\(?\s*ln\s*\(/.exec(s);
+      if (!m) break;
+      let matched = false;
+      const lnRe = /\bln\s*\(/g;
+      let lm;
+      while ((lm = lnRe.exec(s)) !== null) {
+        const uOpen = lm.index + lm[0].length - 1;
+        const uClose = findMatchingDelim(s, uOpen, '(', ')');
+        if (uClose < 0) continue;
+        const tail = s.slice(uClose + 1);
+        const denM = /^\s*\/\s*ln\s*\(\s*([0-9]+(?:\.[0-9]+)?)\s*\)/.exec(tail);
+        if (!denM) continue;
+        const u = s.slice(uOpen + 1, uClose).trim();
+        let stIdx = lm.index, enIdx = uClose + 1 + denM[0].length;
+        if (stIdx > 0 && s[stIdx - 1] === '(' && s[enIdx] === ')') { stIdx--; enIdx++; }
+        s = s.slice(0, stIdx) + `log_${denM[1]}(${stripOuterParens(u)})` + s.slice(enIdx);
+        matched = true;
+        break;
+      }
+      if (!matched) break;
+    }
+
+    // 3. log10(U) -> log(U)
+    s = s.replace(/\blog10\s*\(/g, 'log(');
+
+    // 4. rad(asin(U)) / rad(acos(U)) / rad(atan(U)) -> arcsin(U) / arccos(U) / arctan(U) (balanced!)
+    for (let guard = 0; guard < 12; guard++) {
+      const m = /\brad\s*\(\s*(asin|acos|atan)\s*\(/.exec(s);
+      if (!m) break;
+      const radOpen = s.indexOf('(', m.index);
+      const radClose = findMatchingDelim(s, radOpen, '(', ')');
+      const fnOpen = m.index + m[0].length - 1;
+      const fnClose = findMatchingDelim(s, fnOpen, '(', ')');
+      if (radClose < 0 || fnClose < 0) break;
+      const innerU = s.slice(fnOpen + 1, fnClose).trim();
+      const mapInv = { asin: 'arcsin', acos: 'arccos', atan: 'arctan' }[m[1]];
+      s = s.slice(0, m.index) + `${mapInv}(${stripOuterParens(innerU)})` + s.slice(radClose + 1);
+    }
+
+    // 5. PGFPlots deg(U) & TikZ radian suffix `(U) r` / `U r` inside trig calls (balanced!)
+    for (let guard = 0; guard < 24; guard++) {
+      const trigRe = /\b(sin|cos|tan|cot|sec|csc)\s*\(/g;
+      let tm, changed = false;
+      while ((tm = trigRe.exec(s)) !== null) {
+        const openP = tm.index + tm[0].length - 1;
+        const closeP = findMatchingDelim(s, openP, '(', ')');
+        if (closeP < 0) continue;
+        const inner = s.slice(openP + 1, closeP).trim();
+        let nextInner = null;
+        if (/^deg\s*\(/.test(inner)) {
+          const dOpen = inner.indexOf('(');
+          const dClose = findMatchingDelim(inner, dOpen, '(', ')');
+          if (dClose === inner.length - 1) nextInner = stripOuterParens(inner.slice(dOpen + 1, dClose));
+        } else if (/\s+r$/.test(inner)) {
+          nextInner = stripOuterParens(inner.replace(/\s+r$/, '').trim());
+        }
+        if (nextInner !== null) {
+          s = s.slice(0, openP + 1) + nextInner + s.slice(closeP);
+          changed = true;
+          break;
+        }
+      }
+      if (!changed) break;
+    }
+
+    // 6. cot: (1/tan(U)) -> cot(U) (balanced!)
+    for (let guard = 0; guard < 12; guard++) {
+      const m = /\(\s*1\s*\/\s*tan\s*\(/.exec(s);
+      if (!m) break;
+      const outerClose = findMatchingDelim(s, m.index, '(', ')');
+      const tanOpen = m.index + m[0].length - 1;
+      const tanClose = findMatchingDelim(s, tanOpen, '(', ')');
+      if (outerClose < 0 || tanClose < 0 || s.slice(tanClose + 1, outerClose).trim() !== '') break;
+      const innerU = s.slice(tanOpen + 1, tanClose).trim();
+      s = s.slice(0, m.index) + `cot(${stripOuterParens(innerU)})` + s.slice(outerClose + 1);
+    }
+
+    // 7. pow(a, b) -> (a)^(b) (balanced!)
+    for (let guard = 0; guard < 12; guard++) {
+      const m = /\bpow\s*\(/.exec(s);
+      if (!m) break;
+      const openP = m.index + m[0].length - 1;
+      const closeP = findMatchingDelim(s, openP, '(', ')');
+      if (closeP < 0) break;
+      const args = splitTopLevelCommas(s.slice(openP + 1, closeP), ',');
+      if (args.length !== 2) break;
+      s = s.slice(0, m.index) + `(${args[0]})^(${args[1]})` + s.slice(closeP + 1);
+    }
+
+    // 8. Clean redundant parentheses around bare x before ^ : (x)^2 -> x^2
+    s = s.replace(/\(\s*x\s*\)\s*\^/g, 'x^');
+    // 9. Clean outer parens if wrapping entire expr
+    s = stripOuterParens(s);
+    // 10. Light readability formatting: 3*x -> 3x (keep * between numbers or before parens/fn)
     s = s.replace(/(\d)\*x\b/g, '$1x');
     s = s.replace(/\s+/g, ' ').trim();
     return s;
@@ -4443,6 +4611,15 @@
     };
 
     const tpStart = /\\begin\s*\{tikzpicture\}\s*/.exec(noComments);
+    const parseCmLen = (rawV) => {
+      const s = String(rawV || '').trim();
+      const cmM = /^([+-]?\d+(?:\.\d+)?)\s*cm$/i.exec(s);
+      if (cmM) return Number(cmM[1]);
+      const mmM = /^([+-]?\d+(?:\.\d+)?)\s*mm$/i.exec(s);
+      if (mmM) return Number(mmM[1]) / 10;
+      const num = Number(s);
+      return Number.isFinite(num) && num > 0 ? num : NaN;
+    };
     if (tpStart) {
       const idxAfter = tpStart.index + tpStart[0].length;
       if (noComments[idxAfter] === '[') {
@@ -4453,6 +4630,8 @@
           if (kv.map.has('scale')) { const v = Number(kv.map.get('scale')); if (v > 0) scale = v; }
           if (kv.map.has('xscale')) { const v = Number(kv.map.get('xscale')); if (v > 0) xscale = v; }
           if (kv.map.has('yscale')) { const v = Number(kv.map.get('yscale')); if (v > 0) yscale = v; }
+          if (kv.map.has('x')) { const v = parseCmLen(kv.map.get('x')); if (v > 0) xscale = v; }
+          if (kv.map.has('y')) { const v = parseCmLen(kv.map.get('y')); if (v > 0) yscale = v; }
         }
       }
     }
@@ -4636,8 +4815,50 @@
       }
     }
 
+    // Strip \foreach tick-drawing loops cleanly (and infer stepX/stepY if not already set!)
+    const stripForeachTicks = (srcStr) => {
+      let out = srcStr;
+      const feTickRe = /\\foreach\s+\\([a-zA-Z]+)(?:\s*\/\s*\\[a-zA-Z]+)?\s+in\s*\{/g;
+      const spans = [];
+      let m;
+      while ((m = feTickRe.exec(srcStr)) !== null) {
+        const vName = m[1];
+        const listOpen = m.index + m[0].length - 1;
+        const listClose = findMatchingDelim(srcStr, listOpen, '{', '}');
+        if (listClose < 0) continue;
+        const bodyOpen = srcStr.indexOf('{', listClose + 1);
+        if (bodyOpen < 0) continue;
+        const bodyClose = findMatchingDelim(srcStr, bodyOpen, '{', '}');
+        if (bodyClose < 0) continue;
+        const body = srcStr.slice(bodyOpen + 1, bodyClose);
+        if (/\\draw\b[^;]*pt/.test(body)) {
+          spans.push([m.index, bodyClose + 1]);
+          const nums = splitTopLevelCommas(srcStr.slice(listOpen + 1, listClose), ',')
+            .map((tok) => evalScalar(tok.split('/')[0]))
+            .filter(Number.isFinite)
+            .sort((a, b) => a - b);
+          if (nums.length >= 2) {
+            let minDiff = Infinity;
+            for (let k = 1; k < nums.length; k++) {
+              const d = nums[k] - nums[k - 1];
+              if (d > 1e-4 && d < minDiff) minDiff = d;
+            }
+            if (Number.isFinite(minDiff) && minDiff > 0) {
+              const cleanStep = Math.round(minDiff * 1000) / 1000;
+              if (vName === 'x' && !stepX) stepX = cleanStep;
+              if (vName === 'y' && !stepY) stepY = cleanStep;
+            }
+          }
+        }
+      }
+      for (let i = spans.length - 1; i >= 0; i--) {
+        out = out.slice(0, spans[i][0]) + out.slice(spans[i][1]);
+      }
+      return out;
+    };
+
     // Parse standalone statements terminated by ';'
-    const cleanBody = noComments
+    const cleanBody = stripForeachTicks(noComments)
       .replace(/\\begin\s*\{tikzpicture\}(?:\s*\[[\s\S]*?\])?/g, '')
       .replace(/\\end\s*\{tikzpicture\}/g, '')
       .replace(/\\begin\s*\{(?:axis|semilogxaxis|semilogyaxis|loglogaxis)\}(?:\s*\[[\s\S]*?\])?/gi, '')
@@ -4897,6 +5118,9 @@
               const isXAxis = Math.abs(p1.y) < 1e-4 && Math.abs(p2.y) < 1e-4 && Math.abs(p1.x - xmin) < 0.2 && Math.abs(p2.x - xmax) < 0.2;
               const isYAxis = Math.abs(p1.x) < 1e-4 && Math.abs(p2.x) < 1e-4 && Math.abs(p1.y - ymin) < 0.2 && Math.abs(p2.y - ymax) < 0.2;
               if (!isXAxis && !isYAxis) {
+                const isOffOriginXAxis = Math.abs(p1.y - p2.y) < 1e-4 && Math.abs(p1.x - xmin) < 0.2 && Math.abs(p2.x - xmax) < 0.2 && (Math.abs(p1.y - ymin) < 0.2 || Math.abs(p1.y - ymax) < 0.2);
+                const isOffOriginYAxis = Math.abs(p1.x - p2.x) < 1e-4 && Math.abs(p1.y - ymin) < 0.2 && Math.abs(p2.y - ymax) < 0.2 && (Math.abs(p1.x - xmin) < 0.2 || Math.abs(p1.x - xmax) < 0.2);
+                if (isOffOriginXAxis || isOffOriginYAxis) continue;
                 let rawNodeTxt = '';
                 const tail = rest.slice(vm[0].length);
                 const nm = /node\s*(?:\[[^\]]*\])?\s*\{/.exec(tail);

@@ -15,7 +15,7 @@
 ; =============================================================================
 ; Inno Setup Script — MinNote Digital Whiteboard (.NET 10 WPF + Whiteboard Canvas)
 #define MyAppName "MinNote"
-#define MyAppVersion "0.0.9.31"
+#define MyAppVersion "0.0.9.32"
 #define MyAppPublisher "Do Minh Math"
 #define MyAppURL "https://github.com/Do-Miinh-1210/minnotee"
 #define MyAppExeName "MinNote.exe"
@@ -150,10 +150,10 @@ var
 begin
   sUnInstallString := '';
   sUnInstPath := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\' + AppIdStr + '_is1';
+  // v932: chỉ đọc HKLM. Bộ cài chạy quyền admin nên không bao giờ Exec đường dẫn lấy từ HKCU
+  // (nhánh người dùng thường ghi được → leo thang đặc quyền).
   if not RegQueryStringValue(HKLM, sUnInstPath, 'UninstallString', sUnInstallString) then
-    if not RegQueryStringValue(HKCU, sUnInstPath, 'UninstallString', sUnInstallString) then
-      if not RegQueryStringValue(HKLM64, sUnInstPath, 'UninstallString', sUnInstallString) then
-        RegQueryStringValue(HKCU64, sUnInstPath, 'UninstallString', sUnInstallString);
+    RegQueryStringValue(HKLM64, sUnInstPath, 'UninstallString', sUnInstallString);
   Result := sUnInstallString;
 end;
 

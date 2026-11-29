@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-28T23:50:31.469Z";
+        public const string GeneratedUtc = "2026-11-29T03:27:04.135Z";
         public const int FileCount = 148;
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
@@ -72,12 +72,12 @@ namespace MinNote.Services
                 ["assets/minnote-noteboard-bridge.js"] = "204900e8e5dfae35cfccc2e9a9e4157683ccc9ec6d79f15075301047ddb94f81",
                 ["assets/minnote-persistence.css"] = "c8d31527246af769ed996fa5367a68ded51132d8499ea0ef958d68aa236a689a",
                 ["assets/minnote-persistence.js"] = "cf5a73aa0b65241a91d84e9e115fe68b9c5ce2d99bb2ac3d237ee4caae11c251",
-                ["assets/minnote-replay-exporter.js"] = "f2843faad7113de67edffbff2ae1c20475a0e16acbd09705bc9bb850ae706a43",
+                ["assets/minnote-replay-exporter.js"] = "1f543069774c7f92290c39e0837f356090c5688dbdf08162248ebcf8565bcd40",
                 ["assets/minnote-stick-figure.js"] = "1344e888d23bbf2dfe1a4dac7bff520913d15ed6ce2d2c6f6769d9cc8963f7ba",
-                ["assets/minnote-tikz-exporter.js"] = "53e8fc11eeba73758a9c10b605b749a3d7c1a02540e4fbfb6a626aeae8580bb8",
+                ["assets/minnote-tikz-exporter.js"] = "aa357b8fbbd6cf53b5b126bef82d53395dbcdad2d98ce1d1d42de309594b9b77",
                 ["assets/minnote-v80-studios.css"] = "b868a20f719ed4b13c2d500c9c392c6c03467ccb9b0099cc42bb371c9fdbea2b",
                 ["assets/minnote-video-embed.js"] = "22882d60261f8d4bc22daae0e1367d56bbc4fff3c4ccdb5a50baf59b63e5907a",
-                ["assets/minnote-video-encoder.js"] = "f0bf8b7e77ef1d866c43800f35318de0450420e70bde63db8891f838fa08a11d",
+                ["assets/minnote-video-encoder.js"] = "c23375ad9af722374d4015cdbfb8f307ba285fa35e1a9502f75a6983ce8e20da",
                 ["assets/noteboard/icons/favicon-snippet.html"] = "ab0d1e12236893f81325d30d150269a0829048ec49bc45cac02ab27169311122",
                 ["assets/noteboard/math/board-style.js"] = "4e96edf70e41f167c8b3b10b16ea05376402ddb520b4160271a4ddb9ea01fd51",
                 ["assets/noteboard/math/calc-science-ui.js"] = "e04a26382bbdc0d074bd1188ddd06ac7b59b24f83e383f0a6a4c16fc2c9bd005",
@@ -154,7 +154,7 @@ namespace MinNote.Services
                 ["assets/pdfimport-WYji3XTP.js"] = "80513a67aef5000e338c6c45640aafa1be1aea52a7a391a16b13a2489bf5694a",
                 ["assets/qmath-lms-auth.js"] = "3d993ee16b0fc6aae853ed9687daeef8d0bd4f803aec3040ed5adf64fde3f99a",
                 ["assets/screen-recorder-studio.css"] = "87b2013cfd9672a44cf7732d5be95088e60079c4f3249fbf59cb33b5741d2a3d",
-                ["assets/screen-recorder-studio.js"] = "36264dd09e1e479fd9bff9122404acb3c40f644eeeac7434252251bd563fc6af",
+                ["assets/screen-recorder-studio.js"] = "1a35646748b8bb3b13da142708c41ac93556e545d87d8346120ae5faad919eab",
                 ["assets/ui-v2/icons-v2.js"] = "d994a2cea833cb30dc04ac59d7f2f99efd79e6461f3479897bd7e18f99b3b1c9",
                 ["assets/ui-v2/minnote-signature-ui.css"] = "1fff9ed4b67a628a8a05da4d2d0e13d1e7ac93af0c2bee67097bb2e5e5c4aa0e",
                 ["assets/ui-v2/minnote-signature-ui.js"] = "2108654db958f627c06e7bbace8d8a8fd18345922f6b257a2de0a004e71ecc88",

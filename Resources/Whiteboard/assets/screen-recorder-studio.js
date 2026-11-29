@@ -278,6 +278,7 @@
   }
 
   function bytesToBase64(uint8) {
+    if (typeof uint8.toBase64 === 'function') return uint8.toBase64(); // v932: native (Chromium 140+), nhanh ~25×
     let binary = '';
     const step = 0x8000;
     for (let i = 0; i < uint8.length; i += step) {

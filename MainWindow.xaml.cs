@@ -102,6 +102,35 @@ namespace MinNote
         private string _lastSavedDisplay = "";
         private int _lastKnownSheetCount = 1;
         private readonly ConcurrentDictionary<string, TaskCompletionSource<JsonElement>> _pendingHostRequests = new();
+        // v932: lựa chọn cấp quyền nhạy cảm chỉ nhớ trong phiên chạy hiện tại (chỉ truy cập trên UI thread)
+        private readonly Dictionary<CoreWebView2PermissionKind, bool> _sessionPermissionChoices = new();
+        private bool _screenCaptureApprovedThisSession;
+
+        private static string? DescribeSensitivePermission(CoreWebView2PermissionKind kind) => kind switch
+        {
+            CoreWebView2PermissionKind.Microphone => "dùng micro (ghi âm khi quay video)",
+            CoreWebView2PermissionKind.Camera => "dùng camera",
+            CoreWebView2PermissionKind.ClipboardRead => "đọc nội dung bộ nhớ tạm (clipboard)",
+            _ => null
+        };
+
+        /// <summary>Bản cũ tự Allow và lưu vào profile → đặt lại về Default để quyền được hỏi lại.</summary>
+        private async Task ResetPersistedSensitivePermissionsAsync()
+        {
+            try
+            {
+                var profile = WvWhiteboard?.CoreWebView2?.Profile;
+                if (profile == null) return;
+                foreach (var kind in new[] { CoreWebView2PermissionKind.Microphone, CoreWebView2PermissionKind.Camera, CoreWebView2PermissionKind.ClipboardRead })
+                {
+                    await profile.SetPermissionStateAsync(kind, "https://minnote.app", CoreWebView2PermissionState.Default);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[Permission] Không đặt lại được quyền đã lưu: {ex.Message}");
+            }
+        }
         private StartupRecoveryInfo _sessionMeta = new();
 
         public static void Log(string msg)
@@ -617,21 +646,55 @@ namespace MinNote
                         });
                     };
 
+                    // v932: micro / camera / đọc clipboard phải được người dùng đồng ý (hỏi 1 lần mỗi phiên, không lưu vĩnh viễn).
+                    _ = ResetPersistedSensitivePermissionsAsync();
                     WvWhiteboard.CoreWebView2.PermissionRequested += (s, e) =>
                     {
-                        bool isLocalApp = IsAllowedAppOrigin(e.Uri);
-                        if (isLocalApp && (
-                            e.PermissionKind == CoreWebView2PermissionKind.ClipboardRead ||
-                            e.PermissionKind == CoreWebView2PermissionKind.Microphone ||
-                            e.PermissionKind == CoreWebView2PermissionKind.Camera ||
-                            e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads))
-                        {
-                            e.State = CoreWebView2PermissionState.Allow;
-                        }
-                        else if (!isLocalApp)
+                        if (!IsAllowedAppOrigin(e.Uri))
                         {
                             e.State = CoreWebView2PermissionState.Deny;
+                            return;
                         }
+                        if (e.PermissionKind == CoreWebView2PermissionKind.MultipleAutomaticDownloads) {
+                            e.State = CoreWebView2PermissionState.Allow;
+                            return;
+                        }
+                        string? what = DescribeSensitivePermission(e.PermissionKind);
+                        if (what == null) return;
+
+                        e.SavesInProfile = false;
+                        var kind = e.PermissionKind;
+                        if (_sessionPermissionChoices.TryGetValue(kind, out bool remembered))
+                        {
+                            e.State = remembered ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                            return;
+                        }
+                        var deferral = e.GetDeferral();
+                        Dispatcher.InvokeAsync(() =>
+                        {
+                            try
+                            {
+                                bool ok = MinNoteDialog.ShowConfirm(
+                                    this,
+                                    $"MinNote muốn {what}.\nCho phép trong lần mở ứng dụng này?",
+                                    "MinNote • Cấp quyền",
+                                    MinNoteDialogTone.Question,
+                                    "Cho phép",
+                                    "Không");
+                                _sessionPermissionChoices[kind] = ok;
+                                e.State = ok ? CoreWebView2PermissionState.Allow : CoreWebView2PermissionState.Deny;
+                                Log($"[Permission] {kind} → {(ok ? "Allow" : "Deny")} (phiên hiện tại)");
+                            }
+                            catch (Exception ex)
+                            {
+                                Log($"[Permission] {kind} error: {ex.Message}");
+                                e.State = CoreWebView2PermissionState.Deny;
+                            }
+                            finally
+                            {
+                                deferral.Complete();
+                            }
+                        });
                     };
 
                     WvWhiteboard.CoreWebView2.ScreenCaptureStarting += (s, e) =>
@@ -642,7 +705,35 @@ namespace MinNote
                         if (!IsAllowedAppOrigin(effectiveSrc))
                         {
                             e.Cancel = true;
+                            return;
                         }
+                        // v932: cờ --auto-accept-this-tab-capture bỏ hộp thoại của trình duyệt → hỏi bằng MinNoteDialog lần đầu mỗi phiên
+                        if (_screenCaptureApprovedThisSession) return;
+                        var deferral = e.GetDeferral();
+                        Dispatcher.InvokeAsync(() =>
+                        {
+                            try
+                            {
+                                bool ok = MinNoteDialog.ShowConfirm(
+                                    this,
+                                    "MinNote sắp quay khung bảng viết (chế độ quay trên nền web).\nBắt đầu quay?",
+                                    "MinNote • Quay màn hình",
+                                    MinNoteDialogTone.Question,
+                                    "Bắt đầu quay",
+                                    "Hủy");
+                                if (ok) _screenCaptureApprovedThisSession = true;
+                                else e.Cancel = true;
+                            }
+                            catch (Exception ex)
+                            {
+                                Log($"[ScreenCaptureStarting] error: {ex.Message}");
+                                e.Cancel = true;
+                            }
+                            finally
+                            {
+                                deferral.Complete();
+                            }
+                        });
                     };
 
                     // Chặn hoàn toàn hộp thoại "Nội dung tải xuống" kiểu trình duyệt web,

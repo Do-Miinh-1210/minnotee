@@ -345,10 +345,29 @@ namespace MinNote.Services
 \makeatother
 ";
 
+        // v932: openin_any=p KHÔNG được TeX Live trên Windows thực thi (đã thử: \input / \openin vẫn đọc C:/Windows/win.ini)
+        // → chặn thêm ở nguồn: lệnh mở tệp trỏ tới đường dẫn tuyệt đối / UNC / thư mục cha, và mọi đường dẫn có ổ đĩa.
+        // Chỉ chặn được dạng viết thẳng; dựng tên tệp bằng macro/catcode vẫn lọt (cần cách ly tiến trình để chặn triệt để).
+        private static readonly Regex UnsafeTexFileAccessRegex = new(
+            @"\\(?:input|include|InputIfFileExists|IfFileExists|openin\s*(?:\\[A-Za-z@]+|\d+)?\s*=?|@@input|verbatiminput|VerbatimInput|lstinputlisting|pgfplotstableread|addplot\s*\+?\s*(?:\[[^\]]*\])?\s*(?:table|file))\s*(?:\[[^\]]*\])?\s*\{?\s*""?\s*(?:[A-Za-z]:|[\\/]|~|[^}\s]*\.\.[\\/])",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex AbsoluteDrivePathRegex = new(
+            @"(?<![A-Za-z0-9])[A-Za-z]:[\\/]",
+            RegexOptions.Compiled);
+        private static readonly Regex TexCommentRegex = new(@"(?<!\\)%[^\r\n]*", RegexOptions.Compiled);
+
+        private static void EnsureSafeTexSource(string? tikzSource, string? defs)
+        {
+            string code = TexCommentRegex.Replace((defs ?? "") + "\n" + (tikzSource ?? ""), "");
+            if (UnsafeTexFileAccessRegex.IsMatch(code) || AbsoluteDrivePathRegex.IsMatch(code))
+                throw new InvalidOperationException("Mã TikZ có lệnh đọc tệp ngoài thư mục biên dịch (đường dẫn tuyệt đối hoặc thư mục cha) nên đã bị chặn vì lý do an toàn.");
+        }
+
         public async Task<TikzRenderResult> RenderTikzAsync(string tikzSource, string? defs = null, Action<string>? log = null)
         {
             if (string.IsNullOrWhiteSpace(tikzSource))
                 throw new InvalidOperationException("Mã TikZ đang trống.");
+            EnsureSafeTexSource(tikzSource, defs);
 
             string? latex = FindTexBin("latex");
             string? pdflatex = FindTexBin("pdflatex");
@@ -485,6 +504,7 @@ namespace MinNote.Services
         {
             if (string.IsNullOrWhiteSpace(tikzSource))
                 throw new InvalidOperationException("Mã TikZ đang trống.");
+            EnsureSafeTexSource(tikzSource, defs);
 
             string? pdflatex = FindTexBin("pdflatex");
             if (pdflatex == null)
@@ -524,11 +544,12 @@ namespace MinNote.Services
 
         private static string[] BuildTexArgs(string exePath, string texFileName)
         {
+            // v932: mã TikZ có thể đến từ tệp chia sẻ / AI → luôn tắt \write18 (chạy lệnh hệ thống)
             if (IsMikTex(exePath))
             {
-                return new[] { "-interaction=nonstopmode", "-halt-on-error", "-enable-installer", texFileName };
+                return new[] { "-interaction=nonstopmode", "-halt-on-error", "-disable-write18", "-enable-installer", texFileName };
             }
-            return new[] { "-interaction=nonstopmode", "-halt-on-error", texFileName };
+            return new[] { "-interaction=nonstopmode", "-halt-on-error", "-no-shell-escape", texFileName };
         }
 
         private static (double W, double H) ParseSvgDimensionsPt(string svg)
@@ -636,6 +657,11 @@ namespace MinNote.Services
                 StandardErrorEncoding = Encoding.UTF8
             };
             foreach (var a in args) psi.ArgumentList.Add(a);
+            // v932 (kpathsea/TeX Live): chế độ "paranoid" — không đọc/ghi đường dẫn tuyệt đối ngoài thư mục làm việc,
+            // không vào thư mục cha, không file ẩn; tắt hẳn shell escape. Vô hại với dvisvgm/gs.
+            psi.Environment["openin_any"] = "p";
+            psi.Environment["openout_any"] = "p";
+            psi.Environment["shell_escape"] = "f";
 
             using var proc = new Process { StartInfo = psi };
             proc.Start();

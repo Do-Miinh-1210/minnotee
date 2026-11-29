@@ -1342,6 +1342,7 @@
   }
 
   function uint8ToBase64(bytes) {
+    if (typeof bytes.toBase64 === 'function') return bytes.toBase64(); // v932: native (Chromium 140+), nhanh ~25×
     let bin = '';
     const chunk = 0x8000;
     for (let i = 0; i < bytes.length; i += chunk) {

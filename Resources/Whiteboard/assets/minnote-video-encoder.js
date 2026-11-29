@@ -74,8 +74,28 @@
 
   const cancelled = (sig) => !!(sig && sig.cancelled);
 
-  async function waitQueue(encoder) {
-    while (encoder.encodeQueueSize > MAX_QUEUE) await new Promise((r) => setTimeout(r, 0));
+  /**
+   * v932: chờ tới khi hàng đợi ≤ MAX_QUEUE bằng sự kiện 'dequeue' của WebCodecs — không vòng setTimeout(0)
+   * (Chromium dồn timer về ~1 lần/giây khi app thu nhỏ → xuất video tụt còn ~1 khung/giây).
+   * `waiter.wake` cho encodeFrames đánh thức ngay khi bộ mã hoá báo lỗi. Trình duyệt cũ thiếu `ondequeue` → dự phòng timer.
+   */
+  function waitQueue(encoder, waiter) {
+    if (encoder.encodeQueueSize <= MAX_QUEUE || waiter.failed) return Promise.resolve();
+    if (!('ondequeue' in encoder) || typeof encoder.addEventListener !== 'function') {
+      return (async () => {
+        while (encoder.encodeQueueSize > MAX_QUEUE && !waiter.failed) await new Promise((r) => setTimeout(r, 0));
+      })();
+    }
+    return new Promise((resolve) => {
+      const done = () => {
+        encoder.removeEventListener('dequeue', onDequeue);
+        waiter.wake = null;
+        resolve();
+      };
+      const onDequeue = () => { if (encoder.encodeQueueSize <= MAX_QUEUE) done(); };
+      encoder.addEventListener('dequeue', onDequeue);
+      waiter.wake = done;
+    });
   }
 
   /**
@@ -89,6 +109,7 @@
     const samples = [];
     let avcC = null;
     let failure = null;
+    const waiter = { wake: null, failed: false };
     const encoder = new VideoEncoder({
       output(chunk, meta) {
         const data = new Uint8Array(chunk.byteLength);
@@ -98,7 +119,11 @@
           avcC = new Uint8Array(meta.decoderConfig.description.slice ? meta.decoderConfig.description.slice(0) : meta.decoderConfig.description);
         }
       },
-      error(e) { failure = e; },
+      error(e) {
+        failure = e;
+        waiter.failed = true;
+        if (waiter.wake) waiter.wake();
+      },
     });
     encoder.configure(cfg);
     const usPerFrame = 1e6 / fps;
@@ -115,7 +140,7 @@
           frame.close();
         }
         if (opts.onFrame) opts.onFrame(i);
-        await waitQueue(encoder);
+        await waitQueue(encoder, waiter);
       }
       await encoder.flush();
     } finally {
