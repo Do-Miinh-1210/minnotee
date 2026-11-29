@@ -683,9 +683,11 @@
   // --------------------------------------------------------------------------
   function enhanceSelectionBar(bar) {
     if (!bar) return;
+    if (bar.classList.contains('mn-sel-compact')) return;
     const btns = Array.from(bar.querySelectorAll(':scope > button, :scope > span > button'));
     let markedClipGroup = false;
     btns.forEach(function (b) {
+      if (b.hasAttribute('data-mn-fixed-role')) return;
       const t = (b.textContent || '').trim().toLowerCase();
       if (!t) return;
       if (t === 'xóa' || t === 'xoá' || t === 'delete') {

@@ -6320,6 +6320,231 @@ html.dark .selection-bar button.mng-sel-tikz {
   color: #93c5fd !important;
 }
 
+/* ============================================================================
+   12. v0.0.9.37 UPGRADES:
+       - Compact Single-Row Grouped Dropdown Selection Bar (.mn-sel-compact)
+       - Graph Studio Label Drag Hint Pill (.mng-lbl-tip)
+   ============================================================================ */
+html[data-ui="v2"] .selection-bar.mn-sel-compact {
+  padding: 4px 6px !important;
+  gap: 2px !important;
+  border-radius: 12px !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+}
+.selection-bar.mn-sel-compact .sel-grp {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.selection-bar.mn-sel-compact .sel-sep {
+  display: inline-block;
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: #e2e8f0;
+  flex-shrink: 0;
+}
+html.dark .selection-bar.mn-sel-compact .sel-sep {
+  background: #334155;
+}
+html[data-ui="v2"] .selection-bar.mn-sel-compact button.sel-icon-btn {
+  width: 28px !important;
+  min-width: 28px !important;
+  padding: 0 !important;
+  justify-content: center !important;
+}
+html[data-ui="v2"] .selection-bar.mn-sel-compact button.sel-emf-btn {
+  padding: 0 7px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.02em;
+}
+
+/* Tabbed Unified Style Popover (.sel-style-pop) */
+.selection-bar .sel-style-pop {
+  width: 276px !important;
+  padding: 10px 12px 12px !important;
+  z-index: 40;
+}
+.selection-bar .sel-tabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 10px;
+  background: #f1f5f9;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+}
+html.dark .selection-bar .sel-tabs {
+  background: #0f172a;
+  border-color: #1e293b;
+}
+html[data-ui="v2"] .selection-bar .sel-tabs button.sel-tab {
+  flex: 1 1 0 !important;
+  height: 25px !important;
+  padding: 0 6px !important;
+  justify-content: center !important;
+  border-radius: 7px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: #475569 !important;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+}
+html[data-ui="v2"] .selection-bar .sel-tabs button.sel-tab:hover:not(.on) {
+  background: rgba(255, 255, 255, 0.7) !important;
+  color: #0f172a !important;
+  border-color: transparent !important;
+}
+html[data-ui="v2"] .selection-bar .sel-tabs button.sel-tab.on {
+  background: #ffffff !important;
+  color: #1d4ed8 !important;
+  border-color: #cbd5e1 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
+}
+html[data-ui="v2"].dark .selection-bar .sel-tabs button.sel-tab {
+  color: #94a3b8 !important;
+}
+html[data-ui="v2"].dark .selection-bar .sel-tabs button.sel-tab.on {
+  background: #1e293b !important;
+  color: #93c5fd !important;
+  border-color: #334155 !important;
+}
+
+/* Grouped Dropdown List Menu (.sel-menu-pop) */
+.selection-bar .sel-menu-pop {
+  min-width: 218px;
+  max-width: 268px;
+  padding: 6px !important;
+  border-radius: 12px !important;
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
+  box-shadow: 0 16px 38px -10px rgba(15, 23, 42, 0.28), 0 4px 10px rgba(15, 23, 42, 0.08) !important;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 42;
+}
+html.dark .selection-bar .sel-menu-pop {
+  background: #111827 !important;
+  border-color: #334155 !important;
+  box-shadow: 0 18px 42px -10px rgba(0, 0, 0, 0.65) !important;
+}
+.selection-bar .sel-mhead {
+  padding: 4px 8px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #64748b;
+  user-select: none;
+}
+html.dark .selection-bar .sel-mhead {
+  color: #94a3b8;
+}
+.selection-bar .sel-msep {
+  height: 1px;
+  margin: 4px 4px;
+  background: #e2e8f0;
+}
+html.dark .selection-bar .sel-msep {
+  background: #1e293b;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop button.sel-mitem {
+  width: 100% !important;
+  height: 30px !important;
+  padding: 0 8px !important;
+  border-radius: 8px !important;
+  justify-content: space-between !important;
+  gap: 10px !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #1e293b !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  text-align: left !important;
+}
+html[data-ui="v2"].dark .selection-bar .sel-menu-pop button.sel-mitem {
+  color: #e2e8f0 !important;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop button.sel-mitem:hover:not(:disabled) {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+  border-color: #dbeafe !important;
+}
+html[data-ui="v2"].dark .selection-bar .sel-menu-pop button.sel-mitem:hover:not(:disabled) {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+  border-color: rgba(59, 130, 246, 0.32) !important;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop button.sel-mitem-accent {
+  color: #1d4ed8 !important;
+  font-weight: 600 !important;
+}
+html[data-ui="v2"].dark .selection-bar .sel-menu-pop button.sel-mitem-accent {
+  color: #93c5fd !important;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop button.sel-mitem-danger {
+  color: #dc2626 !important;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop button.sel-mitem-danger:hover:not(:disabled) {
+  background: #fef2f2 !important;
+  color: #b91c1c !important;
+  border-color: #fecaca !important;
+}
+.selection-bar .sel-mlbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.selection-bar .sel-mlbl svg {
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+.selection-bar .sel-mbadge {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.4;
+  flex-shrink: 0;
+}
+.selection-bar .sel-mbadge.on {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.selection-bar .sel-mbadge.off {
+  background: #f1f5f9;
+  color: #64748b;
+}
+html.dark .selection-bar .sel-mbadge.on {
+  background: rgba(37, 99, 235, 0.25);
+  color: #93c5fd;
+}
+html.dark .selection-bar .sel-mbadge.off {
+  background: #1e293b;
+  color: #94a3b8;
+}
+.selection-bar .sel-mhint {
+  font-size: 11px;
+  opacity: 0.65;
+}
+
+/* Subtle Graph Studio label drag hint pill */
+.mng-hover-tip.mng-lbl-tip {
+  padding: 5px 10px !important;
+  gap: 4px !important;
+  font-size: 11px !important;
+}
+.mng-hover-tip.mng-lbl-tip .mng-hover-hint {
+  border-left: none !important;
+  padding-left: 0 !important;
+  margin-left: 0 !important;
+}
+
 /* Accessibility: honor OS reduced motion preference cleanly */
 @media (prefers-reduced-motion: reduce) {
   *,
