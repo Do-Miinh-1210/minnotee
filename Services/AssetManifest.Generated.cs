@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-29T03:27:04.135Z";
+        public const string GeneratedUtc = "2026-11-29T03:50:52.186Z";
         public const int FileCount = 148;
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =

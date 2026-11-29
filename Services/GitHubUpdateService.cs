@@ -46,7 +46,7 @@ public record UpdateInfo(
 
 public class GitHubUpdateService
 {
-    private const string FallbackVersion = "0.0.9.32";
+    private const string FallbackVersion = "0.0.9.33";
     private const string DefaultSetupAssetName = "MinNote_Setup.exe";
 
     public static GitHubUpdateService Instance { get; } = new();
@@ -517,7 +517,9 @@ public class GitHubUpdateService
     public async Task<bool> DownloadAndInstallUpdateAsync(
         UpdateInfo info,
         Action<double>? onProgress = null,
-        Func<Task>? beforeInstallLaunch = null)
+        Func<Task>? beforeInstallLaunch = null,
+        Action<string>? onError = null,
+        Action? beforeShutdown = null)
     {
         string? setupPath = null;
         bool launched = false;
@@ -630,6 +632,7 @@ public class GitHubUpdateService
             catch (Win32Exception w32) when (w32.NativeErrorCode == 1223)
             {
                 // Người dùng bấm Không (Cancel) ở hộp thoại UAC
+                onError?.Invoke("Bạn đã hủy cấp quyền cài đặt (UAC). Vui lòng bấm \"Thử cập nhật lại\" và chọn Có (Yes) để hoàn tất.");
                 return false;
             }
 
@@ -662,6 +665,12 @@ public class GitHubUpdateService
                 Process.Start(watcherPsi);
             }
 
+            try
+            {
+                beforeShutdown?.Invoke();
+            }
+            catch { }
+
             Application.Current.Dispatcher.Invoke(() => Application.Current.Shutdown());
             return true;
         }
@@ -672,11 +681,18 @@ public class GitHubUpdateService
                 TryDeleteFile(setupPath);
             }
 
-            MinNote.Views.MinNoteDialog.ShowAlert(
-                null,
-                $"Lỗi khi tải bản cập nhật: {ex.Message}",
-                "Cập nhật thất bại",
-                MinNote.Views.MinNoteDialogTone.Danger);
+            if (onError != null)
+            {
+                onError($"Lỗi khi tải bản cập nhật: {ex.Message}");
+            }
+            else
+            {
+                MinNote.Views.MinNoteDialog.ShowAlert(
+                    null,
+                    $"Lỗi khi tải bản cập nhật: {ex.Message}",
+                    "Cập nhật thất bại",
+                    MinNote.Views.MinNoteDialogTone.Danger);
+            }
             return false;
         }
     }
