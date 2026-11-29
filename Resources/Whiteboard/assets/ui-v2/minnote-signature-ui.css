@@ -6354,11 +6354,72 @@ html[data-ui="v2"] .selection-bar.mn-sel-compact button.sel-icon-btn {
   padding: 0 !important;
   justify-content: center !important;
 }
+html[data-ui="v2"] .selection-bar.mn-sel-compact button.sel-copy-trig {
+  padding: 0 5px 0 7px !important;
+  gap: 2px !important;
+}
 html[data-ui="v2"] .selection-bar.mn-sel-compact button.sel-emf-btn {
   padding: 0 7px !important;
   font-size: 11px !important;
   font-weight: 700 !important;
   letter-spacing: 0.02em;
+}
+.selection-bar.mn-sel-compact .sel-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 26px;
+  margin-right: 1px;
+  border-radius: 6px;
+  color: #94a3b8;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  flex-shrink: 0;
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+.selection-bar.mn-sel-compact .sel-drag-grip:hover {
+  background: #f1f5f9;
+  color: #475569;
+}
+html.dark .selection-bar.mn-sel-compact .sel-drag-grip {
+  color: #64748b;
+}
+html.dark .selection-bar.mn-sel-compact .sel-drag-grip:hover {
+  background: #1e293b;
+  color: #cbd5e1;
+}
+.selection-bar.mn-sel-compact.is-dragging,
+.selection-bar.mn-sel-compact.is-dragging .sel-drag-grip {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.selection-bar.mn-sel-compact.is-dragging {
+  box-shadow: 0 18px 40px -10px rgba(37, 99, 235, 0.34), 0 4px 12px rgba(15, 23, 42, 0.12) !important;
+}
+/* Auto-flip dropdown popovers when bar is dragged near bottom/left/right edges */
+.selection-bar.mn-sel-compact.mn-pop-up .sel-pen-pop {
+  top: auto !important;
+  bottom: calc(100% + 7px) !important;
+}
+.selection-bar.mn-sel-compact.mn-pop-left .sel-pen-pop {
+  left: 0 !important;
+  right: auto !important;
+  transform: none !important;
+}
+.selection-bar.mn-sel-compact.mn-pop-right .sel-pen-pop {
+  left: auto !important;
+  right: 0 !important;
+  transform: none !important;
+}
+.selection-bar .sel-copy-pop {
+  min-width: 212px;
+}
+html[data-ui="v2"] .selection-bar .sel-menu-pop .sel-4k-ic {
+  width: 19px !important;
+  height: 15px !important;
+  opacity: 1 !important;
 }
 
 /* Tabbed Unified Style Popover (.sel-style-pop) */

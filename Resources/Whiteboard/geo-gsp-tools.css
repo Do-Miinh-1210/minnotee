@@ -565,7 +565,7 @@ html.dark .mn-calc-lbl-tog {
 .mn-calc-lbl-wrap {
   display: none;
 }
-.mn-calc-lbl-wrap.show {
+.mn-calc-lbl-wrap.is-open {
   display: block;
 }
 .mn-calc-lbl-inp {

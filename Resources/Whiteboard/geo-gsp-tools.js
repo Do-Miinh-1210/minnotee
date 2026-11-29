@@ -1740,7 +1740,7 @@
       });
       win.querySelector("#mn-calc-lbl-tog").addEventListener("click", () => {
         const wrap = win.querySelector("#mn-calc-lbl-wrap");
-        const on = wrap.classList.toggle("show");
+        const on = wrap.classList.toggle("is-open");
         win.querySelector("#mn-calc-lbl-tog").classList.toggle("on", on);
         if (on) win.querySelector("#mn-calc-lbl").focus();
       });
@@ -1938,7 +1938,7 @@
 
     const lblWrap = win.querySelector("#mn-calc-lbl-wrap");
     const showLbl = !isCalc || !!(existing && existing.label);
-    lblWrap.classList.toggle("show", showLbl);
+    lblWrap.classList.toggle("is-open", showLbl);
     win.querySelector("#mn-calc-lbl-tog").classList.toggle("on", showLbl);
 
     syncUnitBtn();
@@ -2152,6 +2152,8 @@
   window.MinNoteGeoTools = {
     canShowInSelBar,
     togglePopover,
+    closePop,
+    isPopOpen: () => STATE.popOpen,
     openCalcModal,
     closeCalcModal,
     isCalcOpen: () => STATE.calcOpen,

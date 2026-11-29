@@ -16,7 +16,7 @@
   AI/LLM extraction, reconstruction, or training are strictly prohibited.
   =============================================================================
 -->
-<html lang="vi" data-theme="white">
+<html lang="vi" data-theme="black">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -28,8 +28,6 @@
 <meta name="description" content="Giả lập máy tính khoa học VINACAL 680EX PLUS III, hỗ trợ ngoại tuyến sau lần tải đầu.">
 <title>VINACAL 680EX PLUS III — Giả lập máy tính khoa học</title>
 <link rel="icon" type="image/png" href="logo.png">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="stylesheet" href="vinacal.6e523e57eb.css">
 <style>
 html, body {
@@ -38,45 +36,132 @@ html, body {
   background: transparent !important;
   overflow: hidden !important;
   width: 100% !important;
+  height: 100% !important;
 }
 #stage {
   padding: 0 !important;
   margin: 0 !important;
   width: 100% !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  background: transparent !important;
   overflow: hidden !important;
+  display: block !important;
 }
 .calc-wrap {
   width: 100% !important;
   max-width: 100% !important;
   margin: 0 !important;
+  padding: 0 !important;
   overflow: hidden !important;
 }
 .calc {
+  --px: calc(100cqw / 731) !important;
   width: 100% !important;
+  height: calc(var(--px) * 1264) !important;
+  position: relative !important;
   overflow: hidden !important;
+  background: transparent !important;
 }
+/* Seamless edge-to-edge body matching CASIO fx-580VN X (zero detached double frame!) */
 .shell {
+  position: absolute !important;
+  inset: 0 !important;
   border-radius: 0 0 18px 18px !important;
   box-shadow: none !important;
+  border: none !important;
 }
-.lcd-frame {
-  left: calc(var(--px) * 18) !important;
-  width: calc(var(--px) * 684) !important;
-  border-radius: calc(var(--px) * 8) !important;
+.black-skin .shell,
+.calc.black-skin .shell {
+  background: transparent !important;
 }
-.lcd-frame::before {
-  inset: calc(var(--px) * -5) calc(var(--px) * -6) calc(var(--px) * -10) !important;
-  border-radius: calc(var(--px) * 12) !important;
+.bezel,
+.white-skin .bezel,
+.black-skin .bezel,
+.gray-skin .bezel,
+.pink-skin .bezel,
+.blue-skin .bezel {
+  display: none !important;
+}
+/* Hide broken/redundant inner header elements (MinNote title bar shows VINACAL 680EX PLUS III) */
+.brand,
+.model,
+.release-label,
+.auth-sticker,
+.sci-label,
+.app-menu {
+  display: none !important;
+}
+/* Edge-to-edge LCD matching CASIO 580VN X with proportional --dot so MENU fills 100% width! */
+.lcd-frame,
+.white-skin .lcd-frame,
+.black-skin .lcd-frame,
+.gray-skin .lcd-frame,
+.pink-skin .lcd-frame,
+.blue-skin .lcd-frame {
+  position: absolute !important;
+  left: calc(var(--px) * 24) !important;
+  top: calc(var(--px) * 14) !important;
+  width: calc(var(--px) * 683) !important;
+  height: calc(var(--px) * 280) !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: #d7e1cf !important;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.35), 0 0 0 4px #1b1b1d !important;
+  overflow: hidden !important;
+}
+.lcd-frame::before,
+.white-skin .lcd-frame::before,
+.black-skin .lcd-frame::before,
+.gray-skin .lcd-frame::before,
+.pink-skin .lcd-frame::before,
+.blue-skin .lcd-frame::before {
+  display: none !important;
+  content: none !important;
+}
+.lcd,
+.white-skin .lcd,
+.black-skin .lcd,
+.gray-skin .lcd,
+.pink-skin .lcd,
+.blue-skin .lcd {
+  --dot: calc(var(--px) * 3.43) !important;
+  width: 100% !important;
+  height: 100% !important;
+  border-radius: inherit !important;
+  background: transparent !important;
+  color: #172017 !important;
+  box-shadow: none !important;
 }
 .lcd-status {
   left: calc(var(--dot) * 2.2) !important;
-  width: calc(100% - var(--dot) * 4.4) !important;
+  top: calc(var(--dot) * 2.2) !important;
+  width: calc(var(--dot) * 192) !important;
 }
 .lcd-body {
   left: calc(var(--dot) * 2.2) !important;
-  width: calc(100% - var(--dot) * 4.4) !important;
+  top: calc(var(--dot) * 12.3) !important;
+  width: calc(var(--dot) * 192) !important;
+  height: calc(var(--dot) * 66) !important;
+}
+/* Shift keypad seamlessly right under LCD matching CASIO 580VN X spacing */
+.keys {
+  top: calc(var(--px) * -204) !important;
+}
+/* Keep Vinacal info panel positioned cleanly at top-right if opened from MinNote title bar */
+.info-panel {
+  top: 6px !important;
+  right: 8px !important;
 }
 </style>
+<script>
+try {
+  if (!localStorage.getItem('vinacal680ex.web-theme')) {
+    localStorage.setItem('vinacal680ex.web-theme', 'black');
+  }
+} catch (_) {}
+</script>
 </head>
 <body>
 <svg class="icon-sprite" aria-hidden="true" focusable="false">
@@ -120,7 +205,7 @@ html, body {
 </svg>
 <div id="stage">
 <div class="calc-wrap">
-<div class="calc white-skin" id="calc" role="region" aria-label="Máy tính VINACAL 680EX PLUS III" data-i18n-label="webMenu.calc">
+<div class="calc white-skin black-skin" id="calc" role="region" aria-label="Máy tính VINACAL 680EX PLUS III" data-i18n-label="webMenu.calc">
 <div class="shell">
 <div class="bezel"></div>
 <div class="brand">VINACAL<span class="reg">®</span></div>
