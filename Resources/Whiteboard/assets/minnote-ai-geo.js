@@ -1054,7 +1054,18 @@ ${prob}`;
     }
     if (!Number.isFinite(x0)) return fig;
     const span = Math.max(1e-3, Math.hypot(x1 - x0, y1 - y0));
-    const tol = Math.max(1e-3, span * 0.0085);
+    const tol = Math.min(0.025, Math.max(1e-3, span * 0.0035));
+    const maxDrift = Math.min(0.02, Math.max(1e-3, span * 0.0025));
+
+    const lineInter2D = (a, b, c, d) => {
+      if (!a || !b || !c || !d) return null;
+      const dx1 = b.x - a.x, dy1 = b.y - a.y;
+      const dx2 = d.x - c.x, dy2 = d.y - c.y;
+      const den = dx1 * dy2 - dy1 * dx2;
+      if (Math.abs(den) < 1e-10) return null;
+      const t = ((c.x - a.x) * dy2 - (c.y - a.y) * dx2) / den;
+      return { x: a.x + t * dx1, y: a.y + t * dy1 };
+    };
 
     const adjDirs = new Map();
     const rawSegKeys = new Set();
@@ -1204,7 +1215,7 @@ ${prob}`;
     };
 
     const freePts = ptList
-      .filter(p => p.def && p.def.t === 'free' && coords.get(p.id))
+      .filter(p => p.def && p.def.t === 'free' && !p._noRefine && coords.get(p.id))
       .sort((a, b) => dirBuckets(a.id) - dirBuckets(b.id));
 
     for (const pt of freePts) {
@@ -1256,7 +1267,9 @@ ${prob}`;
             for (let j = i + 1; j < interiorHits.length; j++) {
               const h1 = interiorHits[i], h2 = interiorHits[j];
               const sinT = Math.abs(h1.ux * h2.uy - h1.uy * h2.ux);
-              if (sinT < 0.08) continue;
+              if (sinT < 0.22) continue;
+              const ix = lineInter2D(coords.get(h1.carrier.a), coords.get(h1.carrier.b), coords.get(h2.carrier.a), coords.get(h2.carrier.b));
+              if (!ix || dist2D(ix, pc) > tol) continue;
               const deps = [h1.carrier.a, h1.carrier.b, h2.carrier.a, h2.carrier.b];
               if (canDependOn(pt.id, deps)) {
                 pt.def = { t: 'inter', l1: [h1.carrier.a, h1.carrier.b], c1: false, l2: [h2.carrier.a, h2.carrier.b], c2: false, which: 0 };
@@ -1288,7 +1301,7 @@ ${prob}`;
       }
     }
 
-    const remFree = ptList.filter(p => p.def && p.def.t === 'free' && coords.get(p.id));
+    const remFree = ptList.filter(p => p.def && p.def.t === 'free' && !p._noRefine && coords.get(p.id));
     for (const pt of remFree) {
       const pc = coords.get(pt.id);
       if (!pc) continue;
@@ -1299,7 +1312,7 @@ ${prob}`;
         for (const c of carriers) {
           if (c.a === pt.id || c.b === pt.id) continue;
           const proj = pointSegProj(pc, coords.get(c.a), coords.get(c.b));
-          if (proj && proj.perp <= tol) {
+          if (proj && proj.perp <= tol && proj.k >= -1.5 && proj.k <= 2.5) {
             lineHits.push({ a: c.a, b: c.b, ux: c.ux, uy: c.uy, len: c.len, k: proj.k, isSeg: false });
           }
         }
@@ -1316,7 +1329,9 @@ ${prob}`;
           for (let i = 0; i < lineHits.length && !matchedExtInter; i++) {
             for (let j = i + 1; j < lineHits.length; j++) {
               const h1 = lineHits[i], h2 = lineHits[j];
-              if (Math.abs(h1.ux * h2.uy - h1.uy * h2.ux) < 0.08) continue;
+              if (Math.abs(h1.ux * h2.uy - h1.uy * h2.ux) < 0.22) continue;
+              const ix = lineInter2D(coords.get(h1.a), coords.get(h1.b), coords.get(h2.a), coords.get(h2.b));
+              if (!ix || dist2D(ix, pc) > tol) continue;
               if (canDependOn(pt.id, [h1.a, h1.b, h2.a, h2.b])) {
                 pt.def = { t: 'inter', l1: [h1.a, h1.b], c1: false, l2: [h2.a, h2.b], c2: false, which: 0 };
                 stats.upgraded++;
@@ -1357,6 +1372,26 @@ ${prob}`;
       }
     }
 
+    // Hard fidelity guard: rollback any constrained point that drifted beyond maxDrift from TeX ground truth
+    for (let pass = 0; pass < 6; pass++) {
+      const verifyMap = Object.fromEntries(ptList.map(p => [p.id, p]));
+      const postCoords = K.Tt({ points: verifyMap, shapes });
+      let rolledBack = 0;
+      for (const pt of ptList) {
+        const orig = coords.get(pt.id);
+        if (!orig) continue;
+        const after = postCoords.get(pt.id);
+        if (!after || !Number.isFinite(after.x) || !Number.isFinite(after.y) || dist2D(after, orig) > maxDrift) {
+          if (!pt.def || pt.def.t !== 'free') {
+            pt.def = { t: 'free', x: orig.x, y: orig.y };
+            rolledBack++;
+          }
+        }
+      }
+      if (!rolledBack) break;
+    }
+
+    stats.free = 0; stats.mid = 0; stats.onSeg = 0; stats.onLine = 0; stats.inter = 0; stats.foot = 0; stats.circle = 0;
     for (const pt of ptList) {
       const t = pt.def && pt.def.t;
       if (t === 'free') stats.free++;
@@ -1365,15 +1400,6 @@ ${prob}`;
       else if (t === 'inter') stats.inter++;
       else if (t === 'foot') stats.foot++;
       else if (t === 'path' || t === 'rot') stats.circle++;
-    }
-
-    const verifyMap = Object.fromEntries(ptList.map(p => [p.id, p]));
-    const postCoords = K.Tt({ points: verifyMap, shapes });
-    for (const pt of ptList) {
-      if (!postCoords.get(pt.id) && coords.get(pt.id)) {
-        const orig = coords.get(pt.id);
-        pt.def = { t: 'free', x: orig.x, y: orig.y };
-      }
     }
 
     void idGen;

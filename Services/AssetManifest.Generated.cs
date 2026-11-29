@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-29T05:24:22.962Z";
+        public const string GeneratedUtc = "2026-11-29T06:20:28.340Z";
         public const int FileCount = 148;
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
@@ -49,14 +49,14 @@ namespace MinNote.Services
                 ["assets/default-lesson-chuong3.html"] = "8a2eed405dede059e908efad433846261761cccfcfca30ed7286f192debbbeb0",
                 ["assets/emf-vector-bridge.js"] = "c69329fd85da7eba91c3869c0f6d947db1e326853f3fc150d7f949650c07c1c1",
                 ["assets/index-BQ73TrLm.css"] = "855533d581be85bd453f24b5daab51f49b5a94e7307c0f0a9b33429826cb712b",
-                ["assets/index-CTbULhps.js"] = "2c48d91f5d75b810fc7c168f91d8d0e98b06f22ba79c9a5b5983d3f7a7e2a2fc",
+                ["assets/index-CTbULhps.js"] = "1eed0246f2654363b73407879bb85c377d2fe23a94a6f401d4306d313a69d8e1",
                 ["assets/mea-mindmap.css"] = "a38a6d2bc7eed0c577eda5748127fc95dac41b2637516687c7cf9e769771c5c3",
                 ["assets/mea-mindmap.js"] = "71f2322084afdffdfe5eae5893712e371899b15ef51b614eedac380bd3bd8dd2",
                 ["assets/mea-question-card.css"] = "5d893e5006a3cc04e3873dd72f90b65da1df3f2ca122b2afce58e049ca95a974",
                 ["assets/mea-question-card.js"] = "668e9d13380886774e667efc5fb9e06a2d82fa6219439ef5cb67f97c9be29a9f",
                 ["assets/mea-whiteboard-theme.css"] = "abbb8dc6feb756bc69a6be86aa828346e1f72f9e28fa00cdd55e4aec24b39737",
                 ["assets/minnote-ai-geo.css"] = "9ed4bbf66349b15c9eda62204d80a1f0ec1ce94ee4f29a8090e1ea2e72c90693",
-                ["assets/minnote-ai-geo.js"] = "7651555aef0f3caae378e8c5d7860fc58cab5195e553b20c26eb04366a68f779",
+                ["assets/minnote-ai-geo.js"] = "3939a6fecc49dbc99357c32f820059d4086559bf6a3f4ff9e84f775c9f4f3621",
                 ["assets/minnote-cursor-presets.js"] = "06dab384f7f28c7e1d051eabac2ad7654de54f85ec0b0c8fc1b7496918238e4a",
                 ["assets/minnote-dialog.css"] = "4c7f1f210b84198809532249e42fcdd6fb10b05ff62b7168eb2eb7714692cb6e",
                 ["assets/minnote-dialog.js"] = "f33258d7e7dc53e431ce440e3990bfba658b4165db58af47bbfc23cc509fb39b",
