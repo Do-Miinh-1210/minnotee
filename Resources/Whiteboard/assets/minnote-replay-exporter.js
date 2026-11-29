@@ -857,20 +857,28 @@
     return new Uint8Array(out);
   }
 
-  function samplePaletteFromFrames(width, height, rgbaFrames) {
+  /**
+   * v932 (B2): bộ lấy mẫu bảng màu theo luồng — cùng thuật toán & thứ tự mẫu với bản cũ (≤12 khung chia đều,
+   * màu nền lấy từ pixel đầu khung 0, quét mịn ở khung giữa & cuối) nhưng chỉ cần thấy từng khung đúng 1 lần,
+   * không giữ khung. `wants(fi)` cho biết khung nào cần đọc pixel.
+   */
+  function createPaletteSampler(width, height, frameCount) {
     // Foreground-weighted sampling across up to 12 frames so thin lines, labels, dots & hand tones
     // get full adaptive 256-color accuracy instead of being drowned out by solid background pixels!
     const totalPx = width * height;
     const sampleStep = Math.max(1, Math.floor(totalPx / 7500));
-    const pickCount = Math.min(12, rgbaFrames.length);
+    const pickCount = Math.min(12, frameCount);
+    const picks = new Map(); // fi → [k…]
+    for (let k = 0; k < pickCount; k++) {
+      const fi = Math.min(frameCount - 1, Math.round((k / Math.max(1, pickCount - 1)) * (frameCount - 1)));
+      if (!picks.has(fi)) picks.set(fi, []);
+      picks.get(fi).push(k);
+    }
     const samples = [];
     // Detect dominant background pixel from top-left corner of frame 0
-    const f0 = rgbaFrames[0];
-    const bgR = f0 ? f0[0] : 255, bgG = f0 ? f0[1] : 255, bgB = f0 ? f0[2] : 255;
+    let bgR = 255, bgG = 255, bgB = 255;
 
-    for (let k = 0; k < pickCount; k++) {
-      const fi = Math.min(rgbaFrames.length - 1, Math.round((k / Math.max(1, pickCount - 1)) * (rgbaFrames.length - 1)));
-      const rgba = rgbaFrames[fi];
+    function sampleFrame(rgba, k) {
       let bgSkip = 0;
       for (let p = 0; p < rgba.length; p += sampleStep * 4) {
         const r = rgba[p], g = rgba[p + 1], b = rgba[p + 2];
@@ -892,16 +900,37 @@
         }
       }
     }
-    return buildMedianCutPalette(new Uint8Array(samples), 256);
+
+    return {
+      wants: (fi) => fi === 0 || picks.has(fi),
+      add(fi, rgba) {
+        if (fi === 0) { bgR = rgba[0]; bgG = rgba[1]; bgB = rgba[2]; }
+        for (const k of picks.get(fi) || []) sampleFrame(rgba, k);
+      },
+      build: () => buildMedianCutPalette(new Uint8Array(samples), 256)
+    };
   }
 
-  function encodeGif89a(width, height, rgbaFrames, opts) {
+  function samplePaletteFromFrames(width, height, rgbaFrames) {
+    const sampler = createPaletteSampler(width, height, rgbaFrames.length);
+    for (let fi = 0; fi < rgbaFrames.length; fi++) {
+      if (sampler.wants(fi)) sampler.add(fi, rgbaFrames[fi]);
+    }
+    return sampler.build();
+  }
+
+  /**
+   * v932 (B2): ghi GIF89a theo luồng — byte ra y hệt bộ mã hoá cũ (gộp khung giống hệt vào delay, chỉ nén
+   * vùng thay đổi, disposal = giữ khung trước) nhưng chỉ giữ 1 bản sao khung trước + 1 khung đã nén chờ chốt delay.
+   * `addFrame` nhận RGBA có thể là bộ đệm dùng lại (đã chép sang `prev`).
+   */
+  function createGifStreamWriter(width, height, palette, usedCount, opts, frameCount) {
     const fps = Math.max(4, Math.min(50, (opts && opts.fps) || 30));
     const delayCs = Math.max(2, Math.round(100 / fps));
     const loop = opts ? opts.loop !== false : true;
-
-    const { palette, usedCount } = samplePaletteFromFrames(width, height, rgbaFrames);
+    const lastDelayCs = Math.min(200, Math.max(delayCs, 110)); // Hold final frame ~1.1s
     const lookup = createExactColorMapper(palette, usedCount);
+    const fullRect = { x: 0, y: 0, w: width, h: height };
 
     const chunks = [];
     const pushBytes = (arr) => chunks.push(arr instanceof Uint8Array ? arr : new Uint8Array(arr));
@@ -926,28 +955,13 @@
       ]);
     }
 
-    const lastDelayCs = Math.min(200, Math.max(delayCs, 110)); // Hold final frame ~1.1s
+    let prev = null;
+    let pending = null; // { rect, delayCs, lzw } — chờ biết khung sau có giống hệt không để cộng dồn delay
+    let fi = 0;
 
-    // Collapse identical consecutive frames & encode tight dirty sub-rectangles (100% lossless!)
-    const planned = [];
-    for (let fi = 0; fi < rgbaFrames.length; fi++) {
-      const d = fi === rgbaFrames.length - 1 ? lastDelayCs : delayCs;
-      if (fi === 0) {
-        planned.push({ fi, rect: { x: 0, y: 0, w: width, h: height }, delayCs: d });
-      } else {
-        const dirty = computeDirtyRect(rgbaFrames[fi - 1], rgbaFrames[fi], width, height);
-        if (!dirty && planned.length > 0) {
-          planned[planned.length - 1].delayCs = Math.min(600, planned[planned.length - 1].delayCs + d);
-        } else {
-          planned.push({ fi, rect: dirty || { x: 0, y: 0, w: width, h: height }, delayCs: d });
-        }
-      }
-    }
-
-    for (let pi = 0; pi < planned.length; pi++) {
-      const item = planned[pi];
-      const d = item.delayCs;
-      const rc = item.rect;
+    function flushPending() {
+      const d = pending.delayCs;
+      const rc = pending.rect;
       pushBytes([
         0x21, 0xF9, 0x04,
         0x04, // disposal = 1 (keep previous pixels for lossless delta overlays!)
@@ -962,102 +976,103 @@
         rc.h & 0xFF, (rc.h >> 8) & 0xFF,
         0x00
       ]);
-      const indexed = mapRectRgbaToIndices(rgbaFrames[item.fi], width, rc.x, rc.y, rc.w, rc.h, lookup);
-      pushBytes(lzwEncodeGif(indexed));
+      pushBytes(pending.lzw);
+      pending = null;
     }
 
-    pushBytes([0x3B]); // Trailer
+    return {
+      addFrame(rgba) {
+        const d = fi === frameCount - 1 ? lastDelayCs : delayCs;
+        let rect = fullRect;
+        if (fi > 0) {
+          // Collapse identical consecutive frames & encode tight dirty sub-rectangles (100% lossless!)
+          const dirty = computeDirtyRect(prev, rgba, width, height);
+          if (!dirty && pending) {
+            pending.delayCs = Math.min(600, pending.delayCs + d);
+            fi += 1;
+            return;
+          }
+          if (dirty) rect = dirty;
+        }
+        if (pending) flushPending();
+        const indexed = mapRectRgbaToIndices(rgba, width, rect.x, rect.y, rect.w, rect.h, lookup);
+        pending = { rect, delayCs: d, lzw: lzwEncodeGif(indexed) };
+        if (!prev) prev = new Uint8Array(width * height * 4);
+        prev.set(rgba);
+        fi += 1;
+      },
+      finish() {
+        if (pending) flushPending();
+        pushBytes([0x3B]); // Trailer
+        let totalLen = 0;
+        for (const c of chunks) totalLen += c.length;
+        const out = new Uint8Array(totalLen);
+        let offset = 0;
+        for (const c of chunks) {
+          out.set(c, offset);
+          offset += c.length;
+        }
+        return out;
+      }
+    };
+  }
 
-    let totalLen = 0;
-    for (const c of chunks) totalLen += c.length;
-    const out = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.length;
-    }
-    return out;
+  function encodeGif89a(width, height, rgbaFrames, opts) {
+    const { palette, usedCount } = samplePaletteFromFrames(width, height, rgbaFrames);
+    const writer = createGifStreamWriter(width, height, palette, usedCount, opts, rgbaFrames.length);
+    for (const rgba of rgbaFrames) writer.addFrame(rgba);
+    return writer.finish();
   }
 
   async function encodeGif89aAsync(width, height, rgbaFrames, opts, onEncodeProgress, cancelSignal) {
-    const fps = Math.max(4, Math.min(50, (opts && opts.fps) || 30));
-    const delayCs = Math.max(2, Math.round(100 / fps));
-    const loop = opts ? opts.loop !== false : true;
-
     const { palette, usedCount } = samplePaletteFromFrames(width, height, rgbaFrames);
-    const lookup = createExactColorMapper(palette, usedCount);
-
-    const chunks = [];
-    const pushBytes = (arr) => chunks.push(arr instanceof Uint8Array ? arr : new Uint8Array(arr));
-
-    pushBytes([
-      0x47, 0x49, 0x46, 0x38, 0x39, 0x61,
-      width & 0xFF, (width >> 8) & 0xFF,
-      height & 0xFF, (height >> 8) & 0xFF,
-      0xF7, 0x00, 0x00
-    ]);
-    pushBytes(palette);
-
-    if (loop) {
-      pushBytes([
-        0x21, 0xFF, 0x0B,
-        0x4E, 0x45, 0x54, 0x53, 0x43, 0x41, 0x50, 0x45, 0x32, 0x2E, 0x30,
-        0x03, 0x01, 0x00, 0x00, 0x00
-      ]);
-    }
-
-    const lastDelayCs = Math.min(200, Math.max(delayCs, 110));
-    const planned = [];
+    const writer = createGifStreamWriter(width, height, palette, usedCount, opts, rgbaFrames.length);
     for (let fi = 0; fi < rgbaFrames.length; fi++) {
-      const d = fi === rgbaFrames.length - 1 ? lastDelayCs : delayCs;
-      if (fi === 0) {
-        planned.push({ fi, rect: { x: 0, y: 0, w: width, h: height }, delayCs: d });
-      } else {
-        const dirty = computeDirtyRect(rgbaFrames[fi - 1], rgbaFrames[fi], width, height);
-        if (!dirty && planned.length > 0) {
-          planned[planned.length - 1].delayCs = Math.min(600, planned[planned.length - 1].delayCs + d);
-        } else {
-          planned.push({ fi, rect: dirty || { x: 0, y: 0, w: width, h: height }, delayCs: d });
-        }
-      }
-    }
-
-    for (let pi = 0; pi < planned.length; pi++) {
       if (cancelSignal && cancelSignal.cancelled) throw new Error('Đã hủy xuất GIF.');
-      const item = planned[pi];
-      const d = item.delayCs;
-      const rc = item.rect;
-      pushBytes([
-        0x21, 0xF9, 0x04, 0x04,
-        d & 0xFF, (d >> 8) & 0xFF, 0x00, 0x00
-      ]);
-      pushBytes([
-        0x2C,
-        rc.x & 0xFF, (rc.x >> 8) & 0xFF,
-        rc.y & 0xFF, (rc.y >> 8) & 0xFF,
-        rc.w & 0xFF, (rc.w >> 8) & 0xFF,
-        rc.h & 0xFF, (rc.h >> 8) & 0xFF,
-        0x00
-      ]);
-      const indexed = mapRectRgbaToIndices(rgbaFrames[item.fi], width, rc.x, rc.y, rc.w, rc.h, lookup);
-      pushBytes(lzwEncodeGif(indexed));
-      if (onEncodeProgress && (pi % 4 === 0 || pi === planned.length - 1)) {
-        onEncodeProgress(pi + 1, planned.length);
+      writer.addFrame(rgbaFrames[fi]);
+      if (onEncodeProgress && (fi % 4 === 0 || fi === rgbaFrames.length - 1)) {
+        onEncodeProgress(fi + 1, rgbaFrames.length);
       }
-      if (pi % 6 === 5) await new Promise((r) => setTimeout(r, 0));
+      if (fi % 6 === 5) await new Promise((r) => setTimeout(r, 0));
+    }
+    return writer.finish();
+  }
+
+  /**
+   * v932 (B2): mã hoá GIF theo luồng 2 lượt — không giữ toàn bộ khung RGBA trong RAM.
+   *  readFrame(fi, needPixels) → RGBA (có thể dùng lại 1 bộ đệm) hoặc null khi needPixels = false.
+   *  Lượt 1: vẽ đủ khung theo thứ tự (giữ trạng thái làm mượt tay bút / người que) nhưng chỉ đọc pixel
+   *          ≤12 khung để lấy mẫu bảng màu. Lượt 2: vẽ lại → lượng tử → LZW từng khung.
+   *  Byte ra y hệt encodeGif89aAsync trên cùng chuỗi khung; RAM ~2 khung thay vì N khung.
+   *  opts: { fps, loop, beforePass(pass), onProgress(pass, done, total), cancelSignal }
+   */
+  async function encodeGifStreaming(width, height, frameCount, readFrame, opts) {
+    const o = opts || {};
+    const checkCancel = () => {
+      if (o.cancelSignal && o.cancelSignal.cancelled) throw new Error('Đã hủy xuất GIF.');
+    };
+
+    const sampler = createPaletteSampler(width, height, frameCount);
+    if (o.beforePass) o.beforePass(1);
+    for (let fi = 0; fi < frameCount; fi++) {
+      checkCancel();
+      const needPixels = sampler.wants(fi);
+      const rgba = await readFrame(fi, needPixels);
+      if (needPixels) sampler.add(fi, rgba);
+      if (o.onProgress) o.onProgress(1, fi + 1, frameCount);
+      if (fi % 6 === 5) await new Promise((r) => setTimeout(r, 0));
     }
 
-    pushBytes([0x3B]);
-
-    let totalLen = 0;
-    for (const c of chunks) totalLen += c.length;
-    const out = new Uint8Array(totalLen);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.length;
+    const { palette, usedCount } = sampler.build();
+    const writer = createGifStreamWriter(width, height, palette, usedCount, o, frameCount);
+    if (o.beforePass) o.beforePass(2);
+    for (let fi = 0; fi < frameCount; fi++) {
+      checkCancel();
+      writer.addFrame(await readFrame(fi, true));
+      if (o.onProgress) o.onProgress(2, fi + 1, frameCount);
+      if (fi % 3 === 2) await new Promise((r) => setTimeout(r, 0));
     }
-    return out;
+    return writer.finish();
   }
 
   // ============================================================================
@@ -1425,26 +1440,31 @@
     canvas.height = dims.outH;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
-    const rgbaFrames = [];
-    for (let i = 0; i < schedule.length; i++) {
-      if (cancelSignal && cancelSignal.cancelled) throw new Error('Đã hủy xuất GIF.');
-      drawSingleExportFrame(canvas, ctx, ctxObj, schedule[i], dims, o);
-      const imgData = ctx.getImageData(0, 0, dims.outW, dims.outH);
-      rgbaFrames.push(new Uint8Array(imgData.data));
-      if (onProgress) onProgress(Math.round(((i + 1) / schedule.length) * 65), `Đang vẽ khung ${i + 1}/${schedule.length} (${dims.outW}×${dims.outH}px)...`, canvas);
-      if (i % 3 === 0) await new Promise((r) => setTimeout(r, 0));
-    }
-
-    if (cancelSignal && cancelSignal.cancelled) throw new Error('Đã hủy xuất GIF.');
-    if (onProgress) onProgress(68, 'Đang tạo bảng màu chuẩn 256 màu & nén GIF89a siêu nét...', canvas);
-    await new Promise((r) => setTimeout(r, 10));
-
-    const gifBytes = await encodeGif89aAsync(dims.outW, dims.outH, rgbaFrames, { fps: gifFps, loop: o.loop }, (done, tot) => {
-      if (onProgress) {
-        const pct = 68 + Math.round((done / Math.max(1, tot)) * 28);
-        onProgress(pct, `Đang nén GIF89a không suy hao khung ${done}/${tot}...`, canvas);
+    // v932 (B2): mã hoá dần từng khung (2 lượt), không giữ toàn bộ khung RGBA — 720p30 từng tốn >1 GB RAM.
+    const frameCount = schedule.length;
+    const readFrame = (fi, needPixels) => {
+      drawSingleExportFrame(canvas, ctx, ctxObj, schedule[fi], dims, o);
+      return needPixels ? ctx.getImageData(0, 0, dims.outW, dims.outH).data : null;
+    };
+    const resetHandSmoothing = () => {
+      if (o.showHand && window.MinNoteHandCursor && typeof window.MinNoteHandCursor.resetReplaySmoothing === 'function') {
+        window.MinNoteHandCursor.resetReplaySmoothing();
       }
-    }, cancelSignal);
+    };
+    const gifBytes = await encodeGifStreaming(dims.outW, dims.outH, frameCount, readFrame, {
+      fps: gifFps,
+      loop: o.loop,
+      cancelSignal,
+      beforePass: (pass) => { if (pass === 2) resetHandSmoothing(); }, // lượt 2 vẽ lại y hệt lượt 1
+      onProgress: (pass, done, tot) => {
+        if (!onProgress || (done % 3 !== 0 && done !== tot)) return;
+        if (pass === 1) {
+          onProgress(Math.round((done / tot) * 30), `Đang dò bảng màu 256 màu (khung ${done}/${tot})...`, canvas);
+        } else {
+          onProgress(30 + Math.round((done / tot) * 66), `Đang vẽ & nén GIF89a không suy hao khung ${done}/${tot} (${dims.outW}×${dims.outH}px)...`, canvas);
+        }
+      }
+    });
     if (onProgress) onProgress(97, 'Đang lưu tệp .gif...', canvas);
 
     const safeTitle = String(ctxObj.replay.title || 'minnote-replay').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 36) || 'minnote-replay';
@@ -1454,7 +1474,7 @@
       ? `${(gifBytes.length / 1048576).toFixed(2)} MB`
       : `${(gifBytes.length / 1024).toFixed(1)} KB`;
     if (onProgress) onProgress(100, `Hoàn tất GIF ${dims.outW}×${dims.outH}px @ ${gifFps} FPS (${sizeLabel})`, canvas);
-    return { bytes: gifBytes, width: dims.outW, height: dims.outH, fps: gifFps, frames: rgbaFrames.length, fileName, saveRes };
+    return { bytes: gifBytes, width: dims.outW, height: dims.outH, fps: gifFps, frames: frameCount, fileName, saveRes };
   }
 
   async function exportVideo(replayArg, opts, onProgress, cancelSignal) {
@@ -1929,6 +1949,7 @@
     captureCurrentGeoPng,
     encodeGif89a,
     encodeGif89aAsync,
+    encodeGifStreaming,
     computeCanvasDims,
     computeVideoBitrate,
     QUALITY_PRESETS,

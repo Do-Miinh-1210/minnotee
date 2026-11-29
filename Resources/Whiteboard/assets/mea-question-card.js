@@ -193,8 +193,9 @@
   window.isSelectionToolActive = isSelectionToolActive;
 
   // 2. KATEX MATH RENDERING HELPER (OFFLINE LOCAL) — v931: chống XSS lưu trữ (đề thi / NHCH nhập từ ngoài)
-  // Ảnh chỉ nhận data:image raster (png/jpeg/gif/webp) hoặc https: — không nhận svg+xml, javascript:, dấu nháy.
-  const SAFE_IMG_SRC_RE = /^(?:data:image\/(?:png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s"'<>`\\]+)$/i;
+  // Ảnh chỉ nhận data:image base64 (png/jpeg/gif/webp, v932 thêm bmp & svg+xml mà C# sinh cho ảnh câu hỏi)
+  // hoặc https: — không nhận javascript:, dấu nháy, svg dạng văn bản. SVG chỉ nạp qua <img> nên không chạy script.
+  const SAFE_IMG_SRC_RE = /^(?:data:image\/(?:png|jpeg|gif|webp|bmp|svg\+xml);base64,[A-Za-z0-9+/=]+|https:\/\/[^\s"'<>`\\]+)$/i;
   const INLINE_IMG_STYLE = 'max-width:100%;max-height:220px;border-radius:6px;margin:6px 0;background:#fff;';
 
   function safeImageSrc(src) {

@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-29T03:50:52.186Z";
+        public const string GeneratedUtc = "2026-11-29T05:24:22.962Z";
         public const int FileCount = 148;
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
@@ -53,7 +53,7 @@ namespace MinNote.Services
                 ["assets/mea-mindmap.css"] = "a38a6d2bc7eed0c577eda5748127fc95dac41b2637516687c7cf9e769771c5c3",
                 ["assets/mea-mindmap.js"] = "71f2322084afdffdfe5eae5893712e371899b15ef51b614eedac380bd3bd8dd2",
                 ["assets/mea-question-card.css"] = "5d893e5006a3cc04e3873dd72f90b65da1df3f2ca122b2afce58e049ca95a974",
-                ["assets/mea-question-card.js"] = "771635a67e03150ab9199886f0a8684d39e4ca6c2441437eeabf1db9a4c000b6",
+                ["assets/mea-question-card.js"] = "668e9d13380886774e667efc5fb9e06a2d82fa6219439ef5cb67f97c9be29a9f",
                 ["assets/mea-whiteboard-theme.css"] = "abbb8dc6feb756bc69a6be86aa828346e1f72f9e28fa00cdd55e4aec24b39737",
                 ["assets/minnote-ai-geo.css"] = "9ed4bbf66349b15c9eda62204d80a1f0ec1ce94ee4f29a8090e1ea2e72c90693",
                 ["assets/minnote-ai-geo.js"] = "7651555aef0f3caae378e8c5d7860fc58cab5195e553b20c26eb04366a68f779",
@@ -72,7 +72,7 @@ namespace MinNote.Services
                 ["assets/minnote-noteboard-bridge.js"] = "204900e8e5dfae35cfccc2e9a9e4157683ccc9ec6d79f15075301047ddb94f81",
                 ["assets/minnote-persistence.css"] = "c8d31527246af769ed996fa5367a68ded51132d8499ea0ef958d68aa236a689a",
                 ["assets/minnote-persistence.js"] = "cf5a73aa0b65241a91d84e9e115fe68b9c5ce2d99bb2ac3d237ee4caae11c251",
-                ["assets/minnote-replay-exporter.js"] = "1f543069774c7f92290c39e0837f356090c5688dbdf08162248ebcf8565bcd40",
+                ["assets/minnote-replay-exporter.js"] = "34f03f6c09965a1749d42f3a0fbd42af3b2088efbeb5c1973cf49370f2a138bd",
                 ["assets/minnote-stick-figure.js"] = "1344e888d23bbf2dfe1a4dac7bff520913d15ed6ce2d2c6f6769d9cc8963f7ba",
                 ["assets/minnote-tikz-exporter.js"] = "aa357b8fbbd6cf53b5b126bef82d53395dbcdad2d98ce1d1d42de309594b9b77",
                 ["assets/minnote-v80-studios.css"] = "b868a20f719ed4b13c2d500c9c392c6c03467ccb9b0099cc42bb371c9fdbea2b",

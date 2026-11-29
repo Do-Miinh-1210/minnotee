@@ -29,6 +29,10 @@ const vm = require('vm');
 const WB = path.join(__dirname, '..', 'Resources', 'Whiteboard');
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const SVG_DATA = 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9YWxlcnQoMSk+';
+// v932: C# (MatrixExamSyncService.ReadImageAsDataUrl) sinh cả image/bmp và image/svg+xml cho ảnh câu hỏi.
+// SVG trong <img> không chạy script nên an toàn; chỉ nhận dạng base64 (không dấu nháy / ký tự HTML).
+const BMP_DATA = 'data:image/bmp;base64,Qk06AAAAAAAAADYAAAAoAAAAAQAAAAEAAAABABgAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAA////AA==';
+const SVG_RAW = 'data:image/svg+xml,<svg onload=alert(13)>';
 let passed = 0;
 
 function test(name, fn) {
@@ -115,7 +119,7 @@ const evilQuestion = () => ({
   options: { A: '$\\sqrt{2}$', B: '<iframe src=javascript:alert(7)>', "C');alert(8);//": 'x' },
   correctAnswer: '<img src=x onerror=alert(9)>',
   explanation: `<details open ontoggle=alert(10)>`,
-  resolvedImages: ['javascript:alert(11)', PNG, { dataUrl: SVG_DATA }, '" onerror="alert(12)', 'https://example.com/a.png'],
+  resolvedImages: ['javascript:alert(11)', PNG, { dataUrl: SVG_DATA }, '" onerror="alert(12)', 'https://example.com/a.png', BMP_DATA, SVG_RAW],
 });
 
 const { g, log } = loadModule();
@@ -170,7 +174,7 @@ test('thẻ: gallery ảnh gán qua DOM API, chỉ nhận data:image raster / ht
   assert.deepStrictEqual(imgSrcs(galCard.innerHTML), []);
   const gal = galCard.queried.find((c) => c.selector === '.mea-qc-resolved-imgs');
   assert.ok(gal, 'không tìm thấy khung gallery');
-  assert.deepStrictEqual(gal.children.map((c) => c.src), [PNG, 'https://example.com/a.png']);
+  assert.deepStrictEqual(gal.children.map((c) => c.src), [PNG, SVG_DATA, 'https://example.com/a.png', BMP_DATA]);
 });
 
 // ---------------- Kho đề: trình chiếu trên bảng + xuất HTML + toast ----------------
