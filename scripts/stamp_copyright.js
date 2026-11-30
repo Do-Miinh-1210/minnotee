@@ -67,7 +67,8 @@ const DOC_EXTENSIONS = new Set(['.md', '.txt']);
 const BINARY_EXTENSIONS = new Set([
   '.pak', '.dll', '.node', '.exe', '.asar', '.png', '.svg', '.woff2', '.woff',
   '.ttf', '.otf', '.ico', '.bin', '.dat', '.jpg', '.jpeg', '.webp', '.gif',
-  '.mp4', '.webm', '.wav', '.mp3', '.zip', '.pdf', '.pdb', '.manifest'
+  '.mp4', '.webm', '.wav', '.mp3', '.zip', '.pdf', '.pdb', '.manifest',
+  '.mnsec', '.mngeo', '.mnpak', '.mnnote'
 ]);
 
 const EXCLUDED_EXACT_PATHS = new Set([
@@ -87,6 +88,7 @@ const FIRST_PARTY_SCAN_PREFIXES = [
   'Resources/Whiteboard/',
   'scripts/',
   'prompts/',
+  'security/',
   '.github/'
 ];
 

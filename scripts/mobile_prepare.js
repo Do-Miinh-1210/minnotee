@@ -51,6 +51,76 @@ function readAppVersion() {
   return { versionName, versionCode };
 }
 
+function isThirdPartyOss(relPosix) {
+  const base = path.basename(relPosix);
+  if (/(^|\/)mathjax\//i.test(relPosix)) return true;
+  if (/(^|\/)fonts\//i.test(relPosix)) return true;
+  if (/^katex\.min\./i.test(base)) return true;
+  if (/^pdf-.*\.js$/i.test(base) || /^pdf\.worker-/i.test(base)) return true;
+  if (/^qrcode\.min\.js$/i.test(base)) return true;
+  if (/^capacitor-.*\.js$/i.test(base)) return true;
+  if (/^index-[A-Za-z0-9_-]+\.js$/i.test(base)) return true;
+  if (/^assets\/noteboard\/math\/physics\/(?:flat|space)\.js$/i.test(relPosix)) return true;
+  if (/^assets\/vinacal\//i.test(relPosix)) return true;
+  return false;
+}
+
+function tryLoadEsbuild() {
+  try { return require(path.join(MOBILE_DIR, 'node_modules', 'esbuild')); } catch (_) {}
+  try { return require('esbuild'); } catch (_) {}
+  return null;
+}
+
+function hardenWebBundle(targetDir) {
+  const vaultPath = path.join(targetDir, 'assets', 'minnote.vault.mnsec');
+  if (!fs.existsSync(vaultPath)) {
+    throw new Error(`[mobile_prepare] Missing encrypted prompt vault: ${vaultPath}`);
+  }
+
+  const esbuild = tryLoadEsbuild();
+  let removedMaps = 0;
+  let minifiedJs = 0;
+  let savedBytes = 0;
+
+  const walk = (curDir) => {
+    for (const ent of fs.readdirSync(curDir, { withFileTypes: true })) {
+      const full = path.join(curDir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else if (ent.isFile()) {
+        if (ent.name.endsWith('.map')) {
+          fs.unlinkSync(full);
+          removedMaps++;
+          continue;
+        }
+        const relPosix = path.relative(targetDir, full).split(path.sep).join('/');
+        if (esbuild && ent.name.toLowerCase().endsWith('.js') && !isThirdPartyOss(relPosix)) {
+          try {
+            const orig = fs.readFileSync(full, 'utf8');
+            const res = esbuild.transformSync(orig, {
+              loader: 'js',
+              minify: true,
+              legalComments: 'none',
+              target: 'es2020'
+            });
+            if (res && res.code && res.code.length > 0 && res.code.length < orig.length) {
+              fs.writeFileSync(full, res.code, 'utf8');
+              minifiedJs++;
+              savedBytes += (Buffer.byteLength(orig, 'utf8') - Buffer.byteLength(res.code, 'utf8'));
+            }
+          } catch (e) {
+            console.warn(`[mobile_prepare] Minify skipped for ${relPosix}: ${e.message}`);
+          }
+        }
+      }
+    }
+  };
+  walk(targetDir);
+
+  const savedKb = (savedBytes / 1024).toFixed(1);
+  console.log(`[mobile_prepare] Hardened web bundle: minifiedJs=${minifiedJs} (saved ${savedKb} KB), removedMaps=${removedMaps}, esbuild=${Boolean(esbuild)}`);
+}
+
 function copyDirClean(src, dst) {
   fs.rmSync(dst, { recursive: true, force: true });
   fs.mkdirSync(dst, { recursive: true });
@@ -113,12 +183,51 @@ function patchAndroidProject(versionName, versionCode) {
       ].join('\n');
       gradle = gradle.replace(/^[ \t]*buildTypes\s*\{/m, signingBlock);
       gradle = gradle.replace(
-        /(release\s*\{[\s\S]*?minifyEnabled\s+\w+)/,
-        '$1\n            signingConfig System.getenv("MINNOTE_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug'
+        /(release\s*\{[\s\S]*?minifyEnabled\s+)\w+/,
+        '$1true\n            signingConfig System.getenv("MINNOTE_KEYSTORE_PATH") ? signingConfigs.release : signingConfigs.debug'
       );
+    } else {
+      gradle = gradle.replace(/(release\s*\{[\s\S]*?minifyEnabled\s+)false/, '$1true');
     }
+    gradle = gradle.replace(
+      /getDefaultProguardFile\(\s*['"]proguard-android\.txt['"]\s*\)/g,
+      "getDefaultProguardFile('proguard-android-optimize.txt')"
+    );
     fs.writeFileSync(appGradlePath, gradle, 'utf8');
-    console.log(`[mobile_prepare] Patched app/build.gradle (versionName=${versionName}, versionCode=${versionCode})`);
+    console.log(`[mobile_prepare] Patched app/build.gradle (versionName=${versionName}, versionCode=${versionCode}, R8 minifyEnabled=true)`);
+  }
+
+  // 1b. Write Capacitor 8 safe R8 / ProGuard keep rules
+  const proguardPath = path.join(androidDir, 'app', 'proguard-rules.pro');
+  if (fs.existsSync(proguardPath)) {
+    let rules = fs.readFileSync(proguardPath, 'utf8');
+    if (!rules.includes('MINNOTE_CAPACITOR_R8_RULES')) {
+      const extraRules = [
+        '',
+        '# MINNOTE_CAPACITOR_R8_RULES (DM-COPYRIGHT-OWNER: DoMiinhMath)',
+        '-keep class com.getcapacitor.** { *; }',
+        '-keep class io.ionic.** { *; }',
+        '-keep class com.domiinhmath.minnote.** { *; }',
+        '-keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }',
+        '-keep class * extends com.getcapacitor.Plugin { *; }',
+        '-keep class * extends com.getcapacitor.BridgeActivity { *; }',
+        '-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod,JavascriptInterface',
+        '-keepclassmembers class * {',
+        '    @android.webkit.JavascriptInterface <methods>;',
+        '    @com.getcapacitor.PluginMethod <methods>;',
+        '}',
+        '-keep class androidx.webkit.** { *; }',
+        '-dontwarn com.getcapacitor.**',
+        '-dontwarn org.apache.cordova.**',
+        '-dontwarn kotlinx.coroutines.**',
+        '-dontwarn org.codehaus.mojo.**',
+        '-dontwarn javax.annotation.**',
+        ''
+      ].join('\n');
+      rules = rules.trimEnd() + '\n' + extraRules;
+      fs.writeFileSync(proguardPath, rules, 'utf8');
+      console.log('[mobile_prepare] Appended Capacitor 8 R8 keep rules to app/proguard-rules.pro');
+    }
   }
 
   // 2. Patch AndroidManifest.xml: hardware acceleration + full configChanges so rotation preserves strokes
@@ -181,6 +290,7 @@ function main() {
   console.log(`[mobile_prepare] Synced Whiteboard bundle to ${path.relative(REPO_ROOT, WWW_DIR)}`);
 
   if (opts.skipSync) {
+    hardenWebBundle(WWW_DIR);
     console.log('[mobile_prepare] --skip-sync specified; done.');
     return;
   }
@@ -189,6 +299,9 @@ function main() {
     console.log('[mobile_prepare] Installing mobile/node_modules...');
     runCmd('npm', ['install'], MOBILE_DIR, false);
   }
+
+  // 1b. Harden mobile/www (verify encrypted vault, strip .map, selectively minify first-party JS)
+  hardenWebBundle(WWW_DIR);
 
   const platforms = opts.platform === 'all' ? ['android', 'ios'] : [opts.platform];
   for (const plat of platforms) {

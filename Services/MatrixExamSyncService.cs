@@ -1546,19 +1546,16 @@ namespace MinNote.Services
 
         public async Task<MeaAiExecutionResult> GenerateMindmapMarkdownAsync(string topic, CancellationToken ct = default)
         {
-            const string systemPrompt =
-@"Bạn là chuyên gia sư phạm Toán học và đồ họa thông tin giáo dục THPT. Hãy tạo dàn ý sơ đồ tư duy (Mindmap) chuẩn khoa học, súc tích, trực quan và đầy đủ kiến thức trọng tâm cho bài học hoặc chủ đề được yêu cầu.
-
-QUY TẮC CẤU TRÚC BẮT BUỘC:
-1. Dòng đầu tiên là Tiêu đề gốc duy nhất, bắt đầu bằng '# ':
-   # Tên chủ đề / Tên bài học
-2. Các nhánh chính cấp 1 bắt đầu bằng '## ' (thường từ 3 đến 5 nhánh cốt lõi như: Khái niệm & Định nghĩa, Công thức & Tính chất, Các dạng toán trọng tâm, Phương pháp giải & Ví dụ, Lưu ý & Sai lầm thường gặp).
-3. Các nhánh con cấp 2 và cấp 3 dùng gạch đầu dòng '- ' và thụt lề bằng 2 dấu cách:
-   ## 1. Khái niệm & Định nghĩa
-   - Định nghĩa cơ bản: $x \in \mathbb{R}$
-     - Điều kiện tồn tại: $f(x) > 0$
-4. CÔNG THỨC TOÁN HỌC: BẮT BUỘC kẹp trong dấu $...$ bằng cú pháp LaTeX chuẩn xác (ví dụ: $y = ax^3 + bx^2 + cx + d$, $\lim_{x \to x_0}$, $\int_a^b f(x)\,dx$, $\vec{u} = (x; y; z)$).
-5. KHÔNG viết lời chào hay giải thích trước/sau. KHÔNG bọc nội dung trong thẻ ```markdown ... ```. Chỉ trả về trực tiếp nội dung Markdown từ dòng '# '.";
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Mindmap, "Tạo sơ đồ tư duy AI", requireCryptoKey: true);
+            string? systemPrompt = PromptVaultService.Instance.ResolveSystemPrompt("mindmap_ai", null);
+            if (string.IsNullOrWhiteSpace(systemPrompt))
+            {
+                return new MeaAiExecutionResult
+                {
+                    Ok = false,
+                    Error = "Không giải mã được khuôn mẫu Mindmap AI từ kho bảo mật (thiếu khóa tính năng mindmap)."
+                };
+            }
 
             string userPrompt = $"Hãy lập sơ đồ tư duy toán học cho chủ đề:\n{topic}";
             var res = await ExecutePromptAsync(userPrompt, systemPrompt, ct: ct).ConfigureAwait(false);
@@ -1615,6 +1612,7 @@ QUY TẮC CẤU TRÚC BẮT BUỘC:
             bool allowFallback,
             CancellationToken ct)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Whiteboard, "Thực thi AI MinNote");
             var sw = Stopwatch.StartNew();
             var cfg = ReadInternalConfig();
 
@@ -2647,6 +2645,7 @@ QUY TẮC CẤU TRÚC BẮT BUỘC:
             bool resolveImages = true,
             string? sourceDb = null)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Bank, "Truy vấn Ngân hàng câu hỏi");
             return ListQuestionsInternalAsync(keyword, grade, topic, level, qtype, limit, offset, resolveImages, sourceDb);
         }
 
@@ -2949,6 +2948,7 @@ QUY TẮC CẤU TRÚC BẮT BUỘC:
 
         public async Task<(long Id, string Code, bool Updated, string DbPath, string Schema)> SaveQuestionAsync(MeaQuestionDto q)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Bank, "Lưu câu hỏi vào Ngân hàng");
             string dbPath = ResolveDatabasePath();
             string? dbDir = Path.GetDirectoryName(dbPath);
             if (!string.IsNullOrEmpty(dbDir)) Directory.CreateDirectory(dbDir);
@@ -3878,6 +3878,7 @@ QUY TẮC CẤU TRÚC BẮT BUỘC:
             string? mnoteJson = null,
             string source = "minnote")
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Tikz, "Đồng bộ hình vẽ TikZ");
             if (string.IsNullOrWhiteSpace(tikzCode))
                 throw new ArgumentException("Mã TikZ không được để trống.", nameof(tikzCode));
 

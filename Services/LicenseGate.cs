@@ -116,7 +116,8 @@ public static class LicenseGate
                 or "WINDOW_CLOSE"
                 or "TOGGLE_FULLSCREEN"
                 or "PERSIST_HOST_REPLY"
-                or "PERSIST_DIRTY_STATE" => null,
+                or "PERSIST_DIRTY_STATE"
+                or "MN_CAPABILITY_GET" => null,
 
             // Ngân hàng câu hỏi
             "GET_QUESTION_BANK_DATA"

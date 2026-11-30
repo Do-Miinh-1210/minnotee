@@ -375,22 +375,35 @@
     return out.replace(/,\s*([}\]])/g, '$1').trim();
   }
 
+  function maybeCompileMnDsl3(parsed) {
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return parsed;
+    const w = getWin();
+    let vault = (w && w.MinNoteVault) || null;
+    if (!vault && typeof require === 'function') {
+      try { vault = require('./minnote-vault.js'); } catch (_) {}
+    }
+    if (vault && typeof vault.isMnDsl3Object === 'function' && vault.isMnDsl3Object(parsed)) {
+      return vault.compileMnDsl3(parsed);
+    }
+    return parsed;
+  }
+
   function cleanAndParseJson(input) {
     if (input && typeof input === 'object') {
-      return JSON.parse(JSON.stringify(input));
+      return maybeCompileMnDsl3(JSON.parse(JSON.stringify(input)));
     }
     if (typeof input !== 'string' || !input.trim()) {
       throw new Error('Dữ liệu JSON trống hoặc không hợp lệ.');
     }
     const cleaned = stripJsonCommentsAndTrailingCommas(input);
     try {
-      return JSON.parse(cleaned);
+      return maybeCompileMnDsl3(JSON.parse(cleaned));
     } catch (_) {
       const first = cleaned.indexOf('{');
       const last = cleaned.lastIndexOf('}');
       if (first >= 0 && last > first) {
         const sliced = stripJsonCommentsAndTrailingCommas(cleaned.slice(first, last + 1));
-        return JSON.parse(sliced);
+        return maybeCompileMnDsl3(JSON.parse(sliced));
       }
       throw new Error('Không phân tích được cú pháp JSON. Vui lòng kiểm tra dấu ngoặc hoặc dấu phẩy.');
     }

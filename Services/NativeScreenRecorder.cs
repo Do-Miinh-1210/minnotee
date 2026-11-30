@@ -120,6 +120,7 @@ namespace MinNote.Services
             int fps, int videoBitrate, int audioBitrate,
             bool captureMic, bool showCursor)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Whiteboard, "Ghi hình bài giảng");
             lock (_stateLock)
             {
                 if (_isRecording) throw new InvalidOperationException("Đang quay màn hình.");

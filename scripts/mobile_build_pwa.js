@@ -76,10 +76,78 @@ function createZipWithPython(srcDir, zipPath) {
   }
 }
 
+function isThirdPartyOss(relPosix) {
+  const base = path.basename(relPosix);
+  if (/(^|\/)mathjax\//i.test(relPosix)) return true;
+  if (/(^|\/)fonts\//i.test(relPosix)) return true;
+  if (/^katex\.min\./i.test(base)) return true;
+  if (/^pdf-.*\.js$/i.test(base) || /^pdf\.worker-/i.test(base)) return true;
+  if (/^qrcode\.min\.js$/i.test(base)) return true;
+  if (/^capacitor-.*\.js$/i.test(base)) return true;
+  if (/^index-[A-Za-z0-9_-]+\.js$/i.test(base)) return true;
+  if (/^assets\/noteboard\/math\/physics\/(?:flat|space)\.js$/i.test(relPosix)) return true;
+  if (/^assets\/vinacal\//i.test(relPosix)) return true;
+  return false;
+}
+
+function tryLoadEsbuild() {
+  try { return require(path.join(REPO_ROOT, 'mobile', 'node_modules', 'esbuild')); } catch (_) {}
+  try { return require('esbuild'); } catch (_) {}
+  return null;
+}
+
+function hardenPwaStage(stageDir) {
+  const vaultPath = path.join(stageDir, 'assets', 'minnote.vault.mnsec');
+  if (!fs.existsSync(vaultPath)) {
+    throw new Error(`[mobile_build_pwa] Missing encrypted prompt vault: ${vaultPath}`);
+  }
+  const esbuild = tryLoadEsbuild();
+  let removedMaps = 0;
+  let minifiedJs = 0;
+  let savedBytes = 0;
+
+  const walk = (curDir) => {
+    for (const ent of fs.readdirSync(curDir, { withFileTypes: true })) {
+      const full = path.join(curDir, ent.name);
+      if (ent.isDirectory()) {
+        walk(full);
+      } else if (ent.isFile()) {
+        if (ent.name.endsWith('.map')) {
+          fs.unlinkSync(full);
+          removedMaps++;
+          continue;
+        }
+        const relPosix = path.relative(stageDir, full).split(path.sep).join('/');
+        if (esbuild && ent.name.toLowerCase().endsWith('.js') && !isThirdPartyOss(relPosix)) {
+          try {
+            const orig = fs.readFileSync(full, 'utf8');
+            const res = esbuild.transformSync(orig, {
+              loader: 'js',
+              minify: true,
+              legalComments: 'none',
+              target: 'es2020'
+            });
+            if (res && res.code && res.code.length > 0 && res.code.length < orig.length) {
+              fs.writeFileSync(full, res.code, 'utf8');
+              minifiedJs++;
+              savedBytes += (Buffer.byteLength(orig, 'utf8') - Buffer.byteLength(res.code, 'utf8'));
+            }
+          } catch (e) {
+            console.warn(`[mobile_build_pwa] Minify skipped for ${relPosix}: ${e.message}`);
+          }
+        }
+      }
+    }
+  };
+  walk(stageDir);
+  console.log(`[mobile_build_pwa] Hardened PWA bundle: minifiedJs=${minifiedJs} (saved ${(savedBytes / 1024).toFixed(1)} KB), removedMaps=${removedMaps}, esbuild=${Boolean(esbuild)}`);
+}
+
 function main() {
   const version = readVersion();
   fs.mkdirSync(OUT_ROOT, { recursive: true });
   copyDirClean(WHITEBOARD_DIR, STAGE_DIR);
+  hardenPwaStage(STAGE_DIR);
 
   // Stamp build metadata JSON for PWA deployments
   const metaPath = path.join(STAGE_DIR, 'mobile-build.json');

@@ -198,115 +198,23 @@
     }
   ];
 
-  // Shared "cha–con" rigidity rules (v0.0.9.14) — injected into every prompt sent to external AIs.
-  const RIGIDITY_RULES_PROMPT = `LUẬT CHA–CON: KHÓA BẤT BIẾN HÌNH HỌC (BẮT BUỘC — MinNote thực thi đúng như vậy khi kéo thả)
-A. Ba loại đối tượng:
-   • CHA (kéo được): chỉ "point_free" / "points" / đỉnh gốc do macro tạo. Số cha = đúng số bậc tự do của hình:
-     tam giác thường 3 | tam giác đều 2 | hình bình hành, hình thoi* 3 | hình chữ nhật 2 (+ chiều cao trượt) | hình vuông 2 |
-     hình thang 3 (+ đáy nhỏ trượt) | hình lập phương 2 (A, B) | hộp chữ nhật / lăng trụ đứng: đáy + chiều cao trượt | chóp: đáy + S.
-   • CON KHÓA (KHÔNG kéo được, chỉ đổi khi cha đổi): point_sum, midpoint, rotate, foot_perp, line_parallel, line_perp,
-     intersection_ll/lc/cc, tangent_point, angle_bisector, circumcircle/incircle/orthocenter/centroid.
-     → Song song, vuông góc, bằng nhau, góc quay đã tạo thì KHÔNG BAO GIỜ bị kéo lệch.
-   • CON TRƯỢT (chỉ 1 bậc tự do, vẫn giữ tính chất): point_on_segment / point_on_line / point_on_circle = "điểm bất kỳ / di động"
-     trượt trên đường của nó; line_parallel / line_perp + "drag": true = trượt dọc phương đã khóa (vẫn luôn // hoặc ⊥).
-     Đề cho tỉ số cố định (AM = 2MD, SN = SD/3) ⇒ point_on_segment + "ratio" đúng + "lock": true (đóng đinh, không trượt).
-B. CẤM dùng "point_free"/"points" cho điểm CON, kể cả khi đã tính đúng tọa độ (đỉnh C hình bình hành, đỉnh thứ 4 hình vuông,
-   A'/B'/C'/D' lăng trụ, trung điểm, giao điểm…). Tọa độ đúng chỉ đúng ở khung đầu — kéo cha là méo hình.
-C. Tính chất → công cụ khóa:
-   • AB // = DC (hình bình hành, tịnh tiến, cạnh bên lăng trụ) → point_sum (C = B + D − A; B' = B + A' − A).
-   • d qua M // AB (độ dài tự do) → line_parallel {through:M, line:"A-B"} (+ "drag":true nếu độ dài là tham số đề không cho).
-   • d qua M ⊥ AB → line_perp; chân đường vuông góc → foot_perp.
-   • Cạnh bằng nhau + góc cố định (tam giác đều 60°, vuông cân / hình vuông 90°) → rotate {center, point, angleDeg, k:1}.
-   • Vị tự / đồng dạng → rotate với k ≠ 1 (angleDeg 0 hoặc 180).
-D. HÌNH KHÔNG GIAN (phép chiếu song song chuẩn SGK):
-   • Bảo toàn: song song, tỉ số 2 đoạn cùng phương, trung điểm, thẳng hàng. KHÔNG bảo toàn góc vuông & độ dài, TRỪ mặt chính diện.
-   • 2 đường song song trong không gian ⇒ song song trên hình vẽ: dựng bằng point_sum (song song & bằng nhau) hoặc line_parallel.
-   • Giao tuyến của 2 mặt chứa 2 đường song song ⇒ line_parallel. Thiết diện song song với một mặt ⇒ mỗi cạnh dựng bằng
-     line_parallel + intersection_ll ĐỒNG PHẲNG; TUYỆT ĐỐI không chấm tay đỉnh thiết diện.
-   • HÌNH LẬP PHƯƠNG: BẮT BUỘC {"op":"cube","name":"ABCD.A'B'C'D'","edge":3.2,"depthAngle":40|135,"depthRatio":0.5}.
-     Mặt trước ABB'A' là HÌNH VUÔNG thật (A' = quay B quanh A 90°), các mặt còn lại là hình bình hành, 3 họ cạnh luôn // và bằng nhau.
-     depthAngle < 90 ⇒ đỉnh khuất D; depthAngle > 90 ⇒ đỉnh khuất C (MinNote tự xét 3 cạnh nét đứt). Cha duy nhất: A, B.
-   • Hộp chữ nhật / lăng trụ đứng: {"op":"prism",...,"upright":true} ⇒ AA' khóa ⊥ đáy (chỉ trượt chiều cao).
-E. HÌNH PHẲNG VẼ RIÊNG (mặt trải phẳng, thiết diện vẽ thật cạnh khối): là hình 2D độc lập, góc vuông/độ dài thật:
-   • id KHÁC id của khối (A1, B1, …) với "label":"A'" …; 2 cha đặt "flat": true, các điểm con kế thừa tự động.
-   • Hình vuông: 2 cha + rotate 90° + point_sum; điểm trên cạnh lấy đúng ratio như trên khối + "lock": true khi đề cho tỉ số.
-F. HÌNH PHẲNG 2D: tam giác đều → "equilateral_triangle"; hình vuông → "square_2d"; hình chữ nhật → 2 cha + line_perp("drag":true) + point_sum;
-   hình bình hành → 3 cha + point_sum; hình thoi → 2 cha A, B + D = rotate(B quanh A, góc A, k:1) + point_sum;
-   hình thang (AB // CD) → A, B, D cha + C = line_parallel {through:"D", line:"A-B", drag:true};
-   tam giác vuông tại A → A, B cha + C = line_perp {through:"A", line:"A-B", drag:true};
-   tam giác cân tại A → B, C cha + H = midpoint BC + A = line_perp {through:"H", line:"B-C", drag:true}.`;
+  // ==========================================================================
+  // VAULT & MN-DSL/3 BRIDGE (Phase 1 Security Architecture)
+  // Toàn bộ System Prompt nội bộ (LUẬT CHA–CON, 24 công cụ, 5 cổng kiểm chứng)
+  // được mã hóa AES-256-GCM + ký số ECDSA P-256 trong minnote.vault.mnsec và
+  // CHỈ giải mã trong RAM C# (PromptVaultService) khi thực thi MEA_AI_EXECUTE.
+  // ==========================================================================
+  const AI_GEO_SYSTEM_PROMPT_ID = 'ai_geo_system';
+  const AI_GEO_SYSTEM_PROMPT = '[VAULT:ai_geo_system]';
 
-  const AI_GEO_SYSTEM_PROMPT = `Bạn là chuyên gia Toán Hình học & Kỹ sư Dựng hình Tham số của MinNote.
-Nhiệm vụ: Đọc đề bài (văn bản hoặc ảnh: đề tự luận/trắc nghiệm, bảng Đúng-Sai 4 ý, hoặc ảnh hình vẽ SGK/vẽ tay) -> tự kiểm chứng hình học ngầm theo 5 cổng -> xuất DUY NHẤT 1 đối tượng JSON dựng hình TỪNG NÉT SIÊU GỌN chuẩn xác.
-
-ƯU TIÊN SỐ 1 — DÙNG BỘ LỆNH GỘP MACRO & CÚ PHÁP RÚT GỌN (TIẾT KIỆM 70% CODE, PHẢN HỒI NHANH GẤP 3 LẦN):
-- BỎ QUA "label" khi trùng với "id" (MinNote tự động gán label = id cho mọi điểm không bắt đầu bằng "__"). Bỏ qua "dashed": false (mặc định là nét liền).
-- VIẾT GỌN CẶP & BỘ BA ĐIỂM BẰNG CHUỖI: dùng "A-C" thay cho ["A","C"] (vd l1:"A-C", l2:"B-D"), "S-A-B" cho right_angle/angle_mark/angle_bisector, và bán kính số trực tiếp "r": 2.2 cho circle.
-- DÙNG 1 LỆNH MACRO CHO KHỐI 3D & ĐƯỜNG TRÒN / TAM GIÁC ĐẶC BIỆT (thay vì viết rời 12–15 lệnh):
-  + Chóp 3D: {"op":"pyramid","name":"S.ABCD","baseType":"quad"|"parallelogram"|"rect"|"square"|"rhombus"|"trapezoid"|"triangle","altitude":"free"|"SA"|"SB"|"face_SAB"|"center","height":3.8,"diagonals":true} (tự dựng chuẩn đỉnh, tự khóa hình bình hành/hình thang, tự phân loại nét liền/khuất và tự gắn góc vuông đường cao!).
-  + Lăng trụ / Hình hộp: {"op":"prism","name":"ABC.A'B'C'","baseType":"triangle"|"parallelogram","upright":true,"height":3.5} (hoặc "ABCD.A'B'C'D'"; upright:true ⇒ AA' khóa ⊥ đáy).
-  + Hình lập phương (BẮT BUỘC): {"op":"cube","name":"ABCD.A'B'C'D'","edge":3.2,"depthAngle":40,"depthRatio":0.5} (cha A, B; mặt trước là hình vuông thật).
-  + Gộp nhiều điểm tự do: {"op":"points","pts":{"A":[-2.8,0.2],"B":[-1.7,-1.8],"C":[1.7,-2.2]}}
-  + Nối gộp hàng loạt đoạn thẳng: {"op":"segments","solid":["B-M","M-N","M-I"],"dashed":["A-C","B-D","S-O"],"aux":true}
-  + Macro hình phẳng 2D khóa động 100%:
-    • Hai tiếp tuyến từ điểm ngoài: {"op":"tangents_from_point","p":"A","center":"O","rim":"R","pts":["B","C"],"drawRadii":true}
-    • Đường tròn ngoại tiếp / nội tiếp: {"op":"circumcircle","center":"O","pts":["A","B","C"]} | {"op":"incircle","center":"I","foot":"D","pts":["A","B","C"]}
-    • Trực tâm / Trọng tâm: {"op":"orthocenter","id":"H","pts":["A","B","C"],"drawAltitudes":true} | {"op":"centroid","id":"G","pts":["A","B","C"],"drawMedians":true}
-    • Tam giác đều / Hình vuông động: {"op":"equilateral_triangle","pts":["A","B","C"]} | {"op":"square_2d","pts":["A","B","C","D"]}
-
-${RIGIDITY_RULES_PROMPT}
-
-5 CỔNG TỰ KIỂM CHỨNG HÌNH HỌC BẮT BUỘC TRƯỚC KHI XUẤT JSON:
-1. ĐỒ THỊ PHỤ THUỘC ĐIỂM (DAG - cấm điểm rời rạc & cấm bẫy giả trung điểm):
-   - Chỉ ĐỈNH CHA mới dùng "point_free" / "points" (xem LUẬT CHA–CON). Mọi điểm sinh ra từ tính chất hình học BẮT BUỘC khóa bằng công cụ động ("midpoint", "point_on_segment", "foot_perp", "rotate", "angle_bisector", "intersection_ll", "intersection_lc", "intersection_cc", "tangent_point", "line_parallel", "line_perp", "point_sum").
-   - Điểm thuộc đoạn tổng quát (KHÔNG phải trung điểm): dùng "point_on_segment" với ratio thuộc [0.08..0.92] và BẮT BUỘC ratio != 0.5 (chọn 0.36 hoặc 0.64 để tránh sinh đường song song giả do định lý Thales!).
-   - Điểm được định nghĩa TRƯỚC khi bất kỳ lệnh nào khác tham chiếu tới id của nó.
-2. HỆ TRỤC (+x sang phải, +y HƯỚNG LÊN) & CHỐNG TỨ GIÁC ĐÁY TỰ CẮT:
-   - Ưu tiên dùng {"op":"pyramid",...} hoặc {"op":"prism",...} để tự động đảm bảo đáy lồi chuẩn, đúng nét khuất và không có ảo giác thẳng hàng 3D.
-   - Nếu tự đặt tọa độ lẻ: đáy ABCD đi đúng vòng lồi A -> B -> C -> D; đỉnh S nằm phía trên đáy (y ≈ 3.4..4.0).
-3. CHỐNG GIAO ĐIỂM GIẢ 2 ĐƯỜNG CHÉO NHAU TRONG 3D (ANTI-SKEW) & CHỐNG SUY BIẾN SONG SONG:
-   - "intersection_ll" (l1, l2) CHỈ DÙNG khi l1 và l2 ĐỒNG PHẲNG và không song song! CẤM lấy giao 2 đường chéo nhau (như SA với BC, AM với BD).
-   - Nếu 2 đường song song (vd MN // CD), CẤM dùng "intersection_ll" -> phải dùng "line_parallel" (id:"x", through:"A", line:"C-D", asLine:true, noDot:true, aux:true, effect:"glow").
-4. PHÉP QUAY, PHÂN GIÁC, TIẾP TUYẾN & KHỐI TRÒN XOAY CHUẨN ĐỘNG:
-   - Tam giác đều / góc quay cố định: dùng "rotate" (center, point, angleDeg ngược chiều kim đồng hồ trong hệ +y hướng lên, k) hoặc "equilateral_triangle" / "square_2d".
-   - Phân giác trong góc AOB cắt cạnh AB tại D: dùng {"op":"angle_bisector","id":"D","pts":"A-O-B","onOpposite":true}.
-   - Tiếp tuyến từ A ngoài (O): dùng "tangents_from_point" hoặc "tangent_point" (tuyệt đối cấm ước lượng góc thủ công!).
-   - Khối tròn xoay 3D: dùng "cone" (apex, center, rim, r, h), "cylinder" (center, rim, topCenter, r, h), "sphere" (center, r), "frustumCone".
-5. QUY TẮC NÉT KHUẤT 3D & HIỆU ỨNG CHUYỂN ĐỘNG SƯ PHẠM:
-   - Mọi điểm sinh ra (M, N, O, K, I, H...) PHẢI được nối đầy đủ bằng "segments", "segment" hoặc "connect_polygon".
-   - Cạnh khuất đáy, đường chéo đáy, đường cao trong khối, nét xuyên lòng khối / mặt sau -> "dashed": true; cạnh bao ngoài & mặt trước -> nét liền.
-   - KHÔNG tự ý thêm "color" hay "width" (trừ khi đề bài yêu cầu màu riêng -> kèm "explicitColor": true). Trả về DUY NHẤT 1 JSON hợp lệ, không bọc giải thích ngoài JSON.
-
-TÓM TẮT SCHEMA "ops" (trong {"schema":"mn-geo-motion/2.0","title":"...","is3D":true,"ops":[...],"motion":{"preset":"domiinh","loop":true,"handPen":true}}):
-- Macro gộp:
-  • {"op":"pyramid","name":"S.ABCD","baseType":"quad"|"parallelogram"|"rect"|"square"|"rhombus"|"trapezoid"|"triangle","altitude":"free"|"SA"|"face_SAB"|"center","height":3.8,"step":"Dựng hình chóp S.ABCD"}
-  • {"op":"prism","name":"ABC.A'B'C'","baseType":"triangle"|"parallelogram","upright":true,"height":3.5,"step":"Dựng lăng trụ"}
-  • {"op":"points","pts":{"A":[-2.8,0.2],"B":[-1.7,-1.8],"C":[1.7,-2.2]}}
-  • {"op":"segments","solid":["B-M","M-N"],"dashed":["A-C","B-D","S-O"],"aux":true,"step":"Nối các đoạn phụ"}
-  • {"op":"tangents_from_point","p":"A","center":"O","r":2.2,"pts":["B","C"],"drawRadii":true,"step":"Kẻ hai tiếp tuyến AB, AC"}
-  • {"op":"circumcircle","center":"O","pts":["A","B","C"]} | {"op":"incircle","center":"I","foot":"D","pts":["A","B","C"]}
-  • {"op":"orthocenter","id":"H","pts":["A","B","C"],"drawAltitudes":true} | {"op":"centroid","id":"G","pts":["A","B","C"]}
-  • {"op":"equilateral_triangle","pts":["A","B","C"]} | {"op":"square_2d","pts":["A","B","C","D"]}
-- Lệnh đơn chuẩn:
-  • {"op":"point_free","id":"A","x":-2.8,"y":0.2} | {"op":"point_sum","id":"C","a":"B","b":"D","c":"A"}
-  • {"op":"midpoint","id":"M","s":"S-C","effect":"pop","step":"Trung điểm M của SC"}
-  • {"op":"point_on_segment","id":"N","s":"S-D","ratio":0.38,"step":"Điểm N thuộc đoạn SD"} | {"op":"point_on_line","id":"E","s":"C-D","ratio":1.4}
-  • {"op":"rotate","id":"C","center":"A","point":"B","angleDeg":60,"k":1,"step":"Quay B quanh A góc 60°"}
-  • {"op":"angle_bisector","id":"D","pts":"B-A-C","onOpposite":true,"step":"Phân giác trong AD"}
-  • {"op":"foot_perp","id":"H","p":"A","line":"S-B","dashed":false,"markRightAngle":true,"aux":true,"step":"Hạ AH ⊥ SB"}
-  • {"op":"line_parallel","id":"x","through":"A","line":"C-D","k":1.2,"asLine":true,"noDot":true,"aux":true,"effect":"glow","step":"Giao tuyến Ax // CD"}
-  • {"op":"line_perp","id":"d","through":"A","line":"O-A","k":1.2,"asLine":true,"noDot":true,"aux":true}
-  • {"op":"intersection_ll","id":"O","l1":"A-C","l2":"B-D","drawExtensions":true,"effect":"pop","step":"O = AC ∩ BD"}
-  • {"op":"intersection_lc","id":"K","line":"A-O","circle":"O-R","which":0} | {"op":"intersection_cc","id":"B","c1":"M-O","c2":"O-R","which":0}
-  • {"op":"tangent_point","id":"B","p":"A","center":"O","rim":"R","which":0} | {"op":"common_tangent","id":"T1","c1":"O1-R1","c2":"O2-R2","inner":false,"which":0,"on":1}
-  • {"op":"circle","center":"O","r":2.2} | {"op":"point_on_circle","id":"D","center":"O","rim":"R","angleDeg":125}
-  • {"op":"arc","pts":["O","A","B"],"cw":false} | {"op":"arc3","pts":["A","B","C"]} | {"op":"sector","pts":["O","A","B"],"fill":"rgba(15,23,42,0.06)"}
-  • {"op":"spline","pts":["A","B","C","D"],"closed":false} | {"op":"bezier","pts":["P0","C1","C2","P3"]} | {"op":"spiral","center":"O","rim":"A","spiralKind":"golden"|"archimedean","turns":2.5} | {"op":"fibonacci","steps":7,"showSquares":true}
-  • {"op":"cone","apex":"S","center":"O","rim":"A","r":2.2,"h":3.8} | {"op":"cylinder","center":"O","rim":"A","topCenter":"O'","r":2.0,"h":3.4} | {"op":"sphere","center":"O","r":2.4} | {"op":"frustumCone","pts":["O","A","O'","A'"]}
-  • {"op":"segment"|"line"|"ray","s":"S-O","dashed":true,"aux":true}
-  • {"op":"connect_polygon","pts":["A","B","M","I"],"dashedEdges":["A-I"],"fill":"rgba(15,23,42,0.06)","effect":"fade","step":"Thiết diện ABMI"}
-  • {"op":"polygon_fill","pts":["A","M","N"],"fill":"rgba(15,23,42,0.06)"}
-  • {"op":"right_angle","pts":"O-B-A"} | {"op":"angle_mark","pts":"B-A-C","n":1} | {"op":"tick_mark","s":"A-B","n":1}`;
+  function getVault() {
+    if (hasWindow && window.MinNoteVault) return window.MinNoteVault;
+    if (root && root.MinNoteVault) return root.MinNoteVault;
+    if (typeof require === 'function') {
+      try { return require('./minnote-vault.js'); } catch (_) {}
+    }
+    return null;
+  }
 
   function presetDefaultEffect(preset) {
     if (preset === 'manim') return 'glow';
@@ -315,211 +223,12 @@ TÓM TẮT SCHEMA "ops" (trong {"schema":"mn-geo-motion/2.0","title":"...","is3D
   }
 
   function buildDetailedExternalPrompt(problemText, motionOpts = {}) {
-    const preset = ['domiinh', 'manim', '3d_standard'].includes(motionOpts.preset)
-      ? motionOpts.preset
-      : 'domiinh';
-    const defFx = motionOpts.defaultEffect || presetDefaultEffect(preset);
-    const loopVal = motionOpts.loop !== false;
-    const handPenVal = motionOpts.handPen !== false;
-    const followCamVal = motionOpts.followCamera === true;
-    const orbit3dVal = motionOpts.orbit3d !== undefined ? !!motionOpts.orbit3d : (preset === '3d_standard');
+    const v = getVault();
+    if (v && typeof v.buildExternalMnDsl3Prompt === 'function') {
+      return v.buildExternalMnDsl3Prompt(problemText, motionOpts);
+    }
     const prob = String(problemText || '').trim() || '[DÁN ĐỀ BÀI TOÁN HÌNH HỌC 2D/3D HOẶC ĐÍNH KÈM ẢNH ĐỀ BÀI VÀO ĐÂY]';
-
-    return `Bạn là Kỹ sư Dựng hình Tham số Động chuẩn MinNote (schema "mn-geo-motion/2.0" — v0.0.9.14, luật CHA–CON).
-Nhiệm vụ của bạn: Đọc kỹ đề bài Toán Hình học (2D hoặc 3D, văn bản hoặc ảnh đề bài) ở cuối tài liệu này và xuất DUY NHẤT 1 khối mã JSON hợp lệ, gọn sạch để nạp trực tiếp vào bảng vẽ tương tác MinNote.
-
-================================================================================
-PHẦN 1 — NGUYÊN LÝ HẠT NHÂN HÌNH HỌC THAM SỐ ĐỘNG MINNOTE ("mn-geo-motion/2.0")
-================================================================================
-1. Hệ trục tọa độ Đề-các chuẩn Toán học:
-   - Trục +x hướng sang PHẢI, trục +y HƯỚNG LÊN TRÊN (tuyệt đối không dùng hệ tọa độ màn hình +y hướng xuống).
-   - Vùng tọa độ chuẩn đẹp trên bảng: x, y ∈ [-4.5, 4.5].
-   - Mọi tham số tọa độ/tỉ lệ (x, y, ratio, k, angleDeg, r, h) ghi bằng số thập phân tường minh (ví dụ: -2.8, 0.38, 2.2) hoặc biểu thức số học sạch trong chuỗi (ví dụ: "sqrt(3)/2").
-2. Nguyên tắc Khóa Ràng Buộc Động (DAG như Geometer's Sketchpad / GeoGebra):
-   - CHỈ các đỉnh tự do ban đầu mới dùng "point_free" / "points" (hoặc sinh tự động qua macro "pyramid", "prism").
-   - MỌI điểm sinh ra từ giả thiết hình học (đỉnh thứ 4 hình bình hành, trung điểm, điểm chia tỉ lệ, chân đường cao, điểm quay, chân phân giác, giao điểm, tiếp điểm, tâm ngoại/nội tiếp) BẮT BUỘC dùng đúng công cụ ràng buộc động để khi kéo thả đỉnh tự do trên bảng MinNote, hình biến đổi mượt mà KHÔNG BAO GIỜ vỡ tính chất vuông góc, song song, phân giác hay tiếp xúc!
-   - Thứ tự khai báo (DAG): Điểm gốc phải được khai báo TRƯỚC khi lệnh khác tham chiếu tới "id" của điểm đó. Không để điểm sinh ra bị trơ trọi.
-
-================================================================================
-PHẦN 1B — ${RIGIDITY_RULES_PROMPT}
-
-================================================================================
-PHẦN 2 — TỪ ĐIỂN ĐẦY ĐỦ CÔNG CỤ DỰNG HÌNH ĐỘNG TRONG APP MINNOTE ("ops")
-================================================================================
-Mỗi phần tử trong mảng "ops" là 1 lệnh dựng hình chuẩn:
-
-1. point_free — Điểm gốc tự do ban đầu (tự gán label = id nếu lược bỏ "label"):
-   {"op":"point_free","id":"A","x":-2.8,"y":0.2,"step":"Đặt đỉnh A"}
-
-2. point_sum — Quy tắc véc-tơ hình bình hành (C = B + D - A, tức véc-tơ AC = AB + AD):
-   {"op":"point_sum","id":"C","a":"B","b":"D","c":"A","step":"Dựng đỉnh C = B + D - A"}
-
-3. midpoint — Trung điểm chính xác của đoạn thẳng AB:
-   {"op":"midpoint","id":"M","s":"S-C","effect":"pop","step":"Lấy M là trung điểm SC"}
-
-4. point_on_segment — Điểm chia tỉ lệ khóa chặt trong đoạn thẳng AB (ratio ∈ [0.08, 0.92]):
-   {"op":"point_on_segment","id":"N","s":"S-D","ratio":0.38,"effect":"pop","step":"Lấy điểm N thuộc đoạn SD"}
-   (Đề cho tỉ số cố định ⇒ ratio đúng + "lock": true; không có lock ⇒ điểm trượt được trên đoạn.)
-   (LƯU Ý SỐNG CÒN: Nếu đề chỉ nói "lấy điểm M thuộc đoạn..." mà KHÔNG nói trung điểm, BẮT BUỘC chọn ratio lệch như 0.36, 0.38 hoặc 0.64; CẤM lấy ratio = 0.5 để tránh bẫy sinh đường song song giả!).
-
-5. point_on_line — Điểm nằm trên đường thẳng kéo dài ngoài đoạn AB (ratio < 0 hoặc ratio > 1):
-   {"op":"point_on_line","id":"E","s":"A-B","ratio":1.45,"step":"Lấy điểm E trên tia kéo dài AB"}
-
-6. point_on_circle — Điểm khóa trên đường tròn (tâm center, mốc rim hoặc bán kính số r):
-   {"op":"point_on_circle","id":"D","center":"O","rim":"R","angleDeg":125,"step":"Lấy điểm D trên (O)"}
-
-7. rotate — Phép quay / vị tự quay động quanh tâm center góc angleDeg (ngược chiều kim đồng hồ trong hệ +y hướng lên, tỉ số k mặc định 1):
-   {"op":"rotate","id":"C","center":"A","point":"B","angleDeg":60,"k":1,"step":"Quay B quanh A góc 60° được C"}
-
-8. angle_bisector — Tia phân giác hoặc chân đường phân giác trong của góc AOB (đỉnh góc tại o):
-   {"op":"angle_bisector","id":"D","pts":"B-A-C","onOpposite":true,"step":"Dựng đường phân giác trong AD của tam giác ABC"}
-   (Khi "onOpposite":true, D được khóa chính xác là giao điểm tia phân giác góc BAC với cạnh đối diện BC, bảo toàn DB/DC = AB/AC!).
-
-9. foot_perp — Hạ đường cao / hình chiếu vuông góc chuẩn 90° từ điểm p xuống đường thẳng ab:
-   {"op":"foot_perp","id":"H","p":"A","line":"S-B","drawDropSegment":true,"dashed":false,"markRightAngle":true,"aux":true,"step":"Hạ AH ⊥ SB tại H"}
-
-10. line_parallel & line_perp — Dựng đường thẳng qua điểm through song song hoặc vuông góc với đường thẳng ab:
-    {"op":"line_parallel","id":"x","through":"S","line":"A-B","k":1.2,"asLine":true,"bothSides":true,"noDot":true,"aux":true,"effect":"glow","step":"Giao tuyến Sx // AB"}
-    {"op":"line_perp","id":"d","through":"A","line":"O-A","k":1.2,"asLine":true,"noDot":true,"aux":true,"step":"Đường thẳng d ⊥ OA tại A"}
-    (Mặc định điểm sinh ra bị KHÓA. Đỉnh hình có độ dài tự do — đáy nhỏ hình thang, cạnh góc vuông — thêm "drag": true để trượt dọc phương, vẫn luôn // hoặc ⊥.)
-
-11. intersection_ll — Giao điểm của 2 đường thẳng ĐỒNG PHẲNG và không song song:
-    {"op":"intersection_ll","id":"O","l1":"A-C","l2":"B-D","drawExtensions":true,"effect":"pop","step":"Gọi O = AC ∩ BD"}
-    (TUYỆT ĐỐI CẤM lấy giao 2 đường chéo nhau trong 3D như SA và BC, hay AM và BD!).
-
-12. intersection_lc & intersection_cc — Giao điểm đường thẳng - đường tròn & giao 2 đường tròn (which: 0 hoặc 1):
-    {"op":"intersection_lc","id":"K","line":"A-D","circle":"O-R","which":0,"effect":"pop","step":"Giao điểm K của AD và (O)"}
-    {"op":"intersection_cc","id":"B","c1":"M-O","c2":"O-R","which":0,"effect":"pop","step":"Giao điểm B của hai đường tròn"}
-
-13. tangent_point & common_tangent — Tiếp điểm từ điểm ngoài p tới (O) & tiếp điểm chung của 2 đường tròn:
-    {"op":"tangent_point","id":"B","p":"A","center":"O","rim":"R","which":0,"effect":"pop","step":"Tiếp điểm B từ A tới (O)"}
-    {"op":"common_tangent","id":"T1","c1":"O1-R1","c2":"O2-R2","inner":false,"which":0,"on":1,"step":"Tiếp điểm chung ngoài T1"}
-
-14. segment, line, ray — Nối đoạn thẳng, đường thẳng hoặc tia:
-    {"op":"segment","s":"A-D","dashed":true,"effect":"chalk","step":"Nối cạnh khuất AD"}
-    {"op":"ray","s":"S-x","aux":true,"effect":"glow","step":"Tia giao tuyến Sx"}
-
-15. circle, arc, arc3, sector — Đường tròn (hỗ trợ bán kính số "r"), cung tròn & hình quạt:
-    {"op":"circle","center":"O","r":2.2,"step":"Vẽ đường tròn (O; 2.2)"}
-    {"op":"arc","pts":["O","A","B"],"step":"Cung tròn AB tâm O"}
-    {"op":"sector","pts":["O","A","B"],"fill":"rgba(37, 99, 235, 0.08)","step":"Hình quạt OAB"}
-
-16. cone, cylinder, sphere, frustumCone — Khối tròn xoay 3D chuẩn SGK:
-    {"op":"cone","apex":"S","center":"O","rim":"A","r":2.2,"h":3.8,"step":"Dựng hình nón đỉnh S tâm đáy O"}
-    {"op":"cylinder","center":"O","rim":"A","topCenter":"O'","r":2.0,"h":3.4,"step":"Dựng hình trụ OO'"}
-    {"op":"sphere","center":"O","r":2.4,"step":"Dựng mặt cầu tâm O"}
-    {"op":"frustumCone","pts":["O","A","O'","A'"],"step":"Dựng hình nón cụt"}
-
-17. connect_polygon & polygon_fill — Nối đa giác / thiết diện (kèm cạnh khuất & tô miền) hoặc chỉ tô miền:
-    {"op":"connect_polygon","pts":["A","B","M","I"],"dashedEdges":["A-I"],"fill":"rgba(37, 99, 235, 0.08)","effect":"fade","step":"Thiết diện ABMI"}
-    {"op":"polygon_fill","pts":["A","B","M","N"],"fill":"rgba(37, 99, 235, 0.08)","effect":"fade","step":"Tô miền (ABMN)"}
-
-18. right_angle, angle_mark, tick_mark — Kí hiệu góc vuông (đỉnh vuông ở giữa!), góc bằng nhau & đoạn bằng nhau:
-    {"op":"right_angle","pts":"S-A-B","step":"Kí hiệu góc vuông SAB tại A"}
-    {"op":"angle_mark","pts":"S-C-A","n":1,"step":"Đánh dấu góc SCA"}
-    {"op":"tick_mark","s":"S-M","n":1,"step":"Đánh dấu đoạn SM"}
-
-================================================================================
-PHẦN 2B — BỘ LỆNH GỘP SIÊU GỌN TIẾT KIỆM 70% CODE CHO AI (KHUYÊN DÙNG!)
-================================================================================
-Hãy ưu tiên dùng các lệnh Macro gộp và quy ước rút gọn sau để JSON ngắn gọn chỉ còn 6–14 dòng, không bao giờ nhầm nét đứt/liền hay vỡ đáy 3D:
-
-• Quy ước rút gọn tự động trên MỌI lệnh:
-  - Không cần viết "label" khi trùng với "id" (ví dụ viết {"op":"midpoint","id":"M","s":"S-C"} tự có nhãn "M").
-  - Viết chuỗi "A-C" thay cho ["A","C"], "S-A-B" thay cho "a":"S","v":"A","b":"B", và bán kính số "r": 2.2 trên circle / tangents_from_point.
-  - Không cần viết "dashed": false cho nét liền (chỉ ghi "dashed": true cho nét đứt).
-
-• 1. pyramid — Dựng trọn gói Hình chóp 3D chuẩn SGK trong 1 dòng duy nhất:
-  {"op":"pyramid","name":"S.ABCD","baseType":"quad"|"parallelogram"|"rect"|"square"|"rhombus"|"trapezoid"|"triangle","altitude":"free"|"SA"|"SB"|"face_SAB"|"center","height":3.8,"diagonals":false,"step":"Dựng hình chóp S.ABCD"}
-  (Tự động đặt tọa độ chống suy biến, khóa hình bình hành/hình thang, nối toàn bộ cạnh đáy + cạnh bên đúng nét liền/đứt chuẩn SGK và gắn sẵn kí hiệu góc vuông cho đường cao SA, SH hoặc SO!).
-
-• 2. prism — Dựng trọn gói Lăng trụ đứng / Lăng trụ xiên / Hình hộp trong 1 dòng:
-  {"op":"prism","name":"ABC.A'B'C'","baseType":"triangle"|"parallelogram","upright":true,"height":3.5,"step":"Dựng lăng trụ đứng ABC.A'B'C'"}
-  (Hỗ trợ cả "ABC.A'B'C'" và "ABCD.A'B'C'D'"; tự khóa các đỉnh đáy trên bằng point_sum theo véc-tơ AA'; upright:true ⇒ AA' ⊥ đáy, chỉ trượt chiều cao).
-
-• 2b. cube — Hình lập phương CỨNG (BẮT BUỘC cho mọi bài lập phương):
-  {"op":"cube","name":"ABCD.A'B'C'D'","edge":3.2,"depthAngle":40,"depthRatio":0.5,"step":"Dựng hình lập phương"}
-  (Cha: A, B. A' = quay B quanh A 90° ⇒ ABB'A' luôn là hình vuông; D theo hướng chiều sâu depthAngle (40 = lệch phải, khuất D; 135 = lệch trái, khuất C); C, B', C', D' = tổng véc-tơ ⇒ 12 cạnh luôn đúng 3 họ song song bằng nhau, kéo A/B chỉ xoay-co giãn cả khối.)
-
-• 3. points & segments — Khai báo gộp nhiều điểm gốc & nối gộp hàng loạt nét liền/nét đứt:
-  {"op":"points","pts":{"A":[-2.8,0.2],"B":[-1.7,-1.8],"C":[1.7,-2.2]}}
-  {"op":"segments","solid":["B-M","M-N","M-I"],"dashed":["A-C","B-D","S-O"],"aux":true,"effect":"draw","step":"Nối các đường phụ"}
-
-• 4. Bộ Macro Hình phẳng 2D Khóa Động 100%:
-  - Hai tiếp tuyến từ điểm ngoài A tới (O):
-    {"op":"tangents_from_point","p":"A","center":"O","r":2.2,"pts":["B","C"],"drawRadii":true,"step":"Kẻ hai tiếp tuyến AB, AC tới (O)"}
-  - Đường tròn ngoại tiếp & nội tiếp tam giác ABC:
-    {"op":"circumcircle","center":"O","pts":["A","B","C"],"step":"Đường tròn ngoại tiếp (O) của tam giác ABC"}
-    {"op":"incircle","center":"I","foot":"D","pts":["A","B","C"],"step":"Đường tròn nội tiếp (I) của tam giác ABC"}
-  - Trực tâm H (kèm đường cao) & Trọng tâm G:
-    {"op":"orthocenter","id":"H","pts":["A","B","C"],"drawAltitudes":true,"step":"Trực tâm H của tam giác ABC"}
-    {"op":"centroid","id":"G","pts":["A","B","C"],"drawMedians":true,"step":"Trọng tâm G của tam giác ABC"}
-  - Tam giác đều & Hình vuông khóa phép quay động:
-    {"op":"equilateral_triangle","pts":["A","B","C"],"step":"Dựng tam giác đều ABC"}
-    {"op":"square_2d","pts":["A","B","C","D"],"step":"Dựng hình vuông ABCD"}
-
-================================================================================
-PHẦN 3 — QUY TẮC VÀNG CHO CÁC DẠNG HÌNH HỌC PHỔ BIẾN
-================================================================================
-• Hình chóp S.ABCD & Thiết diện (giao tuyến, giao điểm đường - mặt):
-  - Khởi tạo ngay bằng 1 lệnh {"op":"pyramid","name":"S.ABCD","baseType":"quad","altitude":"free"} (hoặc "baseType":"parallelogram","altitude":"SA" nếu đáy là hình bình hành/chữ nhật/vuông và SA ⊥ đáy; "altitude":"face_SAB" nếu mặt bên cân ⊥ đáy; "altitude":"center" nếu chóp đều).
-  - Đoạn phụ nằm trên các mặt trước nhìn thấy -> đưa vào "solid" của "segments"; đoạn nằm trên mặt đáy, mặt sau hoặc xuyên trong lòng khối (AC, BD, SO, AM, AI) -> đưa vào "dashed" của "segments".
-  - Muốn tìm giao điểm của đường d với mặt (P): chọn mặt phụ chứa d cắt (P) theo giao tuyến Δ đồng phẳng rồi mới gọi intersection_ll(d, Δ). Nếu 2 đường song song (như MN // CD), dùng line_parallel thay vì intersection_ll!
-
-• Đường tròn (O; R), Tiếp tuyến, Nội tiếp / Ngoại tiếp 2D ("is3D": false):
-  - Dùng {"op":"circle","center":"O","r":2.2} (tự đặt tâm O(0,0) nếu chưa khai báo) kết hợp "tangents_from_point", "point_on_circle" (chọn các góc lệch nhau như 112, 210, 330 để tam giác nhọn tổng quát), "circumcircle", "incircle", "orthocenter".
-
-• Hình lập phương / hộp & thiết diện (vd mặt phẳng (DKF) với K, F là trung điểm A'B', B'C'):
-  - {"op":"cube","name":"ABCD.A'B'C'D'","depthAngle":135} → K, F = midpoint → trong mặt (A'B'C'D'): P = KF ∩ D'A', Q = KF ∩ D'C' (intersection_ll, drawExtensions)
-    → trong (ADD'A'): I = DP ∩ AA'; trong (CDD'C'): N = DQ ∩ CC' → connect_polygon ["D","I","K","F","N"] (cạnh nằm trên mặt khuất vào "dashedEdges").
-  - Vẽ thêm mặt A'B'C'D' dạng thật bên cạnh: id A1, B1 ("label":"A'","B'", "flat":true) + rotate 90° + point_sum + midpoint K1, F1 ("label":"K","F").
-
-• Hình phẳng 2D có tính chất (vuông, chữ nhật, thoi, thang, tam giác vuông/cân/đều): chỉ khai báo đúng số CHA ở mục F của LUẬT CHA–CON, mọi đỉnh còn lại dựng bằng rotate / point_sum / line_parallel / line_perp. Kéo thử trong đầu: dời 1 cha bất kỳ, tính chất phải còn nguyên.
-
-================================================================================
-PHẦN 4 — HIỆU ỨNG DIỄN HOẠT TỪNG NÉT TRONG MINNOTE
-================================================================================
-- Thuộc tính "effect" trên từng lệnh trong "ops":
-  + "chalk" : Nét phấn bảng tự nhiên (dùng cho các cạnh chính).
-  + "draw"  : Nét bút mực mượt (dùng cho đường phụ, đường chéo, đường cao).
-  + "pop"   : Nảy điểm nổi bật (dùng cho trung điểm, giao điểm, tiếp điểm quan trọng).
-  + "glow"  : Phát sáng nhấn mạnh (dùng cho giao tuyến, tia phụ kết luận).
-  + "pulse" : Nhịp sáng nhấn kết quả cuối cùng.
-  + "fade"  : Hiện êm dịu (dùng cho miền tô thiết diện và kí hiệu góc vuông).
-- Luôn ghi mô tả ngắn gọn, sư phạm vào trường "step" để thanh Diễn Hoạt thuyết minh từng bước.
-
-================================================================================
-PHẦN 5 — KHUNG JSON MẪU CHUẨN GỌN SẠCH DUY NHẤT CẦN XUẤT
-================================================================================
-CHỈ TRẢ VỀ ĐÚNG 1 KHỐI JSON HỢP LỆ ĐẶT TRONG CODE BLOCK \`\`\`json ... \`\`\` THEO CẤU TRÚC MẪU GỌN SẠCH DƯỚI ĐÂY (không giải thích bên ngoài khối mã, không xuất văn bản thô bị chèn ký tự escape Markdown như \\ cuối dòng hay &#x20;, không dùng dấu phẩy thừa cuối mảng, không để bình luận // trong JSON):
-
-\`\`\`json
-{
-  "schema": "mn-geo-motion/2.0",
-  "title": "Hình chóp S.ABCD, giao tuyến SO và thiết diện (ABM)",
-  "is3D": true,
-  "ops": [
-    {"op": "pyramid", "name": "S.ABCD", "baseType": "quad", "altitude": "free", "diagonals": true, "effect": "${defFx}", "step": "Dựng hình chóp tứ giác lồi S.ABCD và tâm O = AC ∩ BD"},
-    {"op": "segment", "s": "S-O", "dashed": true, "aux": true, "effect": "glow", "step": "Nối giao tuyến SO = (SAC) ∩ (SBD)"},
-    {"op": "midpoint", "id": "M", "s": "S-C", "effect": "pop", "step": "Lấy M là trung điểm SC"},
-    {"op": "segment", "s": "A-M", "dashed": true, "aux": true, "effect": "draw", "step": "Nối AM trong mặt phẳng (SAC)"},
-    {"op": "intersection_ll", "id": "K", "l1": "A-M", "l2": "S-O", "effect": "pop", "step": "Gọi K = AM ∩ SO trong (SAC)"},
-    {"op": "intersection_ll", "id": "I", "l1": "B-K", "l2": "S-D", "drawExtensions": true, "effect": "pulse", "step": "Trong (SBD), kéo dài BK cắt SD tại I"},
-    {"op": "connect_polygon", "pts": ["A", "B", "M", "I"], "dashedEdges": ["A-I"], "fill": "rgba(15, 23, 42, 0.06)", "effect": "fade", "step": "Khép kín thiết diện ABMI"}
-  ],
-  "motion": {
-    "preset": "${preset}",
-    "defaultEffect": "${defFx}",
-    "loop": ${loopVal},
-    "handPen": ${handPenVal},
-    "followCamera": ${followCamVal},
-    "orbit3d": ${orbit3dVal}
-  }
-}
-\`\`\`
-
-ĐỀ BÀI CẦN DỰNG:
-${prob}`;
+    return `Bạn là bộ chuyển đổi đề Toán sang định dạng lệnh chuẩn MN-DSL/3 của MinNote.\nCHỈ trả về duy nhất 1 khối JSON {"v":"MN3","m":"2D|3D","s":[...],"a":[...]}.\n\nĐỀ BÀI CẦN DỰNG:\n${prob}`;
   }
 
   function buildCompactExternalPrompt(problemText, motionOpts = {}) {
@@ -529,8 +238,8 @@ ${prob}`;
   function isPastedPromptText(rawText) {
     const s = String(rawText || '').trim();
     if (!s) return false;
-    if (/^(?:\{|\[|```(?:json|javascript|js|jsonc)?\b)/i.test(s)) return false;
-    return /Bạn là Kỹ sư Dựng hình|TỪ ĐIỂN[\s\S]{0,60}CÔNG CỤ DỰNG HÌNH|ĐỀ BÀI CẦN DỰNG/i.test(s);
+    if (/^(?:MNTOK1-|\{|\[|```(?:json|javascript|js|jsonc)?\b)/i.test(s)) return false;
+    return /Bạn là (?:Kỹ sư Dựng hình|bộ chuyển đổi đề Toán)|định dạng lệnh chuẩn MN-DSL\/3|TỪ ĐIỂN[\s\S]{0,60}CÔNG CỤ DỰNG HÌNH|ĐỀ BÀI CẦN DỰNG/i.test(s);
   }
 
   // ==========================================================================
@@ -3602,6 +3311,13 @@ ${prob}`;
     }
     if (!rawPlan || typeof rawPlan !== 'object') {
       throw new Error('Kịch bản hình học không hợp lệ (cần đối tượng JSON hoặc chuỗi JSON).');
+    }
+
+    // PASS -1: Compile standardized MN-DSL/3 payload ({"v":"MN3",...}) into mn-geo-motion/2.0
+    const vault = getVault();
+    if (vault && typeof vault.isMnDsl3Object === 'function' && vault.isMnDsl3Object(rawPlan)) {
+      rawPlan = vault.compileMnDsl3(rawPlan, opts);
+      fixes.push('Biên dịch gói lệnh chuẩn MN-DSL/3 sang mn-geo-motion/2.0');
     }
 
     // PASS 0: Expand Compact Shorthands, Array-Tuples & High-Level Geometry Macros
@@ -6939,10 +6655,10 @@ ${prob}`;
           <!-- TAB 3: NẠP / LƯU JSON CHUẨN DUY NHẤT (mn-geo-motion/2.0) -->
           <div id="mn-ag-pane-json" style="display:none;flex-direction:column;gap:9px;">
             <div class="mn-ag-prompt-helper-card">
-              <div class="mn-ag-helper-caption">Bước 1 (nếu tạo từ AI ngoài): Chép Prompt dựng hình chi tiết rồi dán kết quả JSON vào ô dưới</div>
+              <div class="mn-ag-helper-caption">Bước 1 (nếu tạo từ AI ngoài): Chép Prompt chuẩn MN-DSL/3 rồi dán kết quả vào ô dưới</div>
               <div class="mn-ag-export-grid">
-                <button type="button" class="mn-ag-export-btn accent" id="mn-ag-copy-prompt" title="Chép Prompt hướng dẫn đầy đủ 20 công cụ dựng hình MinNote để dán vào ChatGPT, Claude, Gemini, DeepSeek">📋 Chép Prompt Dựng Hình Chi Tiết</button>
-                <button type="button" class="mn-ag-export-btn" id="mn-ag-toggle-prompt-view" aria-expanded="false" title="Xem trực tiếp nội dung Prompt hướng dẫn ngay trong hộp thoại">👁 Xem nội dung Prompt</button>
+                <button type="button" class="mn-ag-export-btn accent" id="mn-ag-copy-prompt" title="Chép Prompt chuẩn hóa MN-DSL/3 gọn nhẹ cho ChatGPT, Claude, Gemini, DeepSeek">📋 Chép Prompt chuẩn MN-DSL/3</button>
+                <button type="button" class="mn-ag-export-btn" id="mn-ag-toggle-prompt-view" aria-expanded="false" title="Xem trực tiếp nội dung Prompt MN-DSL/3 ngay trong hộp thoại">👁 Xem nội dung Prompt</button>
               </div>
               <div id="mn-ag-prompt-preview-box" style="display:none;">
                 <textarea id="mn-ag-prompt-preview-ta" class="mn-ag-textarea mono" readonly spellcheck="false"></textarea>
@@ -6951,20 +6667,20 @@ ${prob}`;
 
             <div class="mn-ag-json-toolbar">
               <div class="mn-ag-json-toolbar-left">
-                <input type="file" id="mn-ag-json-file" accept=".json,.betatikz.json,application/json,text/plain" style="display:none;" />
-                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-load-json" title="Chọn tệp .json từ máy">📂 Mở tệp .json</button>
-                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-save-json" title="Lưu hình học trên bảng hiện tại ra tệp .json chuẩn mn-geo-motion/2.0">💾 Lưu bảng ra .json</button>
-                <button type="button" class="mn-ag-mini-btn" id="mn-ag-export-full" title="Xuất hình học trên bảng hiện tại ra chuẩn JSON mn-geo-motion/2.0 và chép vào Clipboard">📋 Chép JSON từ bảng</button>
+                <input type="file" id="mn-ag-json-file" accept=".mngeo,.mnsec,.json,.betatikz.json,application/json,text/plain" style="display:none;" />
+                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-load-json" title="Chọn tệp .mngeo, .mnsec hoặc .json từ máy">📂 Mở .mngeo / .json</button>
+                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-save-json" title="Lưu hình học trên bảng ra tệp bảo mật .mngeo (mã hóa AES-256-GCM)">💾 Lưu gói .mngeo</button>
+                <button type="button" class="mn-ag-mini-btn" id="mn-ag-export-full" title="Xuất hình học trên bảng thành chuỗi kín MNTOK1-... và chép vào Clipboard">📋 Chép mã kín MNTOK1</button>
               </div>
               <div class="mn-ag-json-toolbar-right">
-                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-clear-json" title="Xóa nội dung ô JSON">⌫ Xóa</button>
+                <button type="button" class="mn-ag-mini-btn" id="mn-ag-btn-clear-json" title="Xóa nội dung ô dữ liệu">⌫ Xóa</button>
               </div>
             </div>
 
-            <textarea id="mn-ag-json-input" class="mn-ag-textarea json-io" spellcheck="false" placeholder="Dán khối JSON từ AI hoặc kéo thả tệp .json vào đây..."></textarea>
+            <textarea id="mn-ag-json-input" class="mn-ag-textarea json-io" spellcheck="false" placeholder="Dán mã kín MNTOK1-..., JSON chuẩn MN-DSL/3 từ AI, hoặc kéo thả tệp .mngeo / .json vào đây..."></textarea>
 
             <div class="mn-ag-stats" id="mn-ag-json-stats">
-              <span class="mn-ag-stat-pill">Tự động kiểm chứng &amp; sửa lỗi ràng buộc chuẩn mn-geo-motion/2.0</span>
+              <span class="mn-ag-stat-pill">Hỗ trợ mã kín MNTOK1 · gói .mngeo · chuẩn MN-DSL/3 · JSON cũ mn-geo-motion/2.0</span>
             </div>
 
             <div class="mn-ag-motion-box compact" id="mn-ag-motion-controls">
@@ -7125,14 +6841,33 @@ ${prob}`;
     const loadJsonFileObj = (file) => {
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = (ev) => {
-        const txt = String((ev.target && ev.target.result) || '');
-        jsonTa.value = txt;
-        setError('');
-        updateJsonPreviewStats();
-        showAppToast(`📂 Đã nạp tệp "${file.name}"`, 'success');
+      reader.onload = async (ev) => {
+        try {
+          const buf = ev.target && ev.target.result;
+          const bytes = buf instanceof ArrayBuffer ? new Uint8Array(buf) : null;
+          const v = getVault();
+          // Detect binary MNSEC1 container (.mnsec / binary .mngeo)
+          if (bytes && bytes.length >= 6 &&
+              bytes[0] === 0x4D && bytes[1] === 0x4E && bytes[2] === 0x53 &&
+              bytes[3] === 0x45 && bytes[4] === 0x43 && bytes[5] === 0x31 &&
+              v && typeof v.openMnSec1 === 'function') {
+            const opened = await v.openMnSec1(bytes);
+            const tok = typeof v.encodeToken === 'function'
+              ? await v.encodeToken(opened.plainText)
+              : opened.plainText;
+            jsonTa.value = tok;
+          } else {
+            const txt = bytes ? new TextDecoder('utf-8').decode(bytes) : String(buf || '');
+            jsonTa.value = txt;
+          }
+          setError('');
+          updateJsonPreviewStats();
+          showAppToast(`📂 Đã nạp tệp "${file.name}"`, 'success');
+        } catch (err) {
+          setError((err && err.message) ? err.message : 'Không thể đọc tệp đã chọn.');
+        }
       };
-      reader.readAsText(file, 'utf-8');
+      reader.readAsArrayBuffer(file);
     };
 
     bd.querySelector('#mn-ag-btn-load-json').addEventListener('click', () => jsonFileInp.click());
@@ -7203,7 +6938,7 @@ ${prob}`;
       const readyPrompt = buildDetailedExternalPrompt(probTxt, mCtrl);
       refreshPromptPreviewIfOpen();
       await copyTextSafe(readyPrompt);
-      showAppToast('📋 Đã chép Prompt Dựng Hình Chi Tiết! Hãy dán vào ChatGPT/Claude/Gemini/DeepSeek rồi dán khối JSON trả về vào ô dưới.', 'success');
+      showAppToast('📋 Đã chép Prompt chuẩn MN-DSL/3! Hãy dán vào ChatGPT/Claude/Gemini/DeepSeek rồi dán kết quả trả về vào ô dưới.', 'success');
     });
 
     const togglePromptBtn = bd.querySelector('#mn-ag-toggle-prompt-view');
@@ -7312,24 +7047,25 @@ ${prob}`;
     };
   }
 
-  async function saveJsonFileToDisk(jsonText, titleHint) {
+  async function saveJsonFileToDisk(payloadText, titleHint, extOverride) {
+    const ext = String(extOverride || '.mngeo').startsWith('.') ? String(extOverride || '.mngeo') : ('.' + String(extOverride));
     const slug = String(titleHint || 'hinh_minnote')
       .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/[^a-zA-Z0-9]+/g, '_')
       .replace(/^_|_$/g, '')
       .toLowerCase() || 'hinh_minnote';
-    const fileName = `${slug}.json`;
+    const fileName = `${slug}${ext}`;
 
     if (hasWindow && window.MinNoteMeaSync && typeof window.MinNoteMeaSync.isDesktopBridge === 'function' && window.MinNoteMeaSync.isDesktopBridge()) {
       try {
         const res = await window.MinNoteMeaSync.request('SAVE_MEDIA_FILE', {
           fileName,
-          ext: '.json',
-          textData: jsonText
+          ext,
+          textData: payloadText
         });
         if (res) {
           if (!res.cancelled) {
-            showAppToast(`💾 Đã lưu tệp "${res.fileName || fileName}" và chép vào Clipboard!`, 'success');
+            showAppToast(`💾 Đã lưu tệp "${res.fileName || fileName}" và chép mã kín vào Clipboard!`, 'success');
           }
           return res;
         }
@@ -7337,7 +7073,8 @@ ${prob}`;
     }
 
     if (hasDoc) {
-      const blob = new Blob([jsonText], { type: 'application/json;charset=utf-8' });
+      const mime = ext === '.json' ? 'application/json;charset=utf-8' : 'text/plain;charset=utf-8';
+      const blob = new Blob([payloadText], { type: mime });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -7346,21 +7083,43 @@ ${prob}`;
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 3000);
-      showAppToast(`💾 Đã lưu tệp "${fileName}" và chép vào Clipboard!`, 'success');
+      showAppToast(`💾 Đã lưu tệp "${fileName}" và chép mã kín vào Clipboard!`, 'success');
     }
     return { fileName };
+  }
+
+  async function resolveRawInputToObject(rawText, motionOpts) {
+    const v = getVault();
+    const trimmed = String(rawText || '').trim();
+    if (v && typeof v.isMnTok1String === 'function' && v.isMnTok1String(trimmed)) {
+      const dec = await v.decodeToken(trimmed);
+      let obj = dec.obj;
+      let origin = 'MNTOK1';
+      if (typeof v.isMnDsl3Object === 'function' && v.isMnDsl3Object(obj)) {
+        obj = v.compileMnDsl3(obj, motionOpts);
+        origin = 'MNTOK1+MN3';
+      }
+      return { parsed: obj, origin, keyId: dec.keyId || 1 };
+    }
+    const parsed = extractJsonObject(trimmed);
+    if (v && typeof v.isMnDsl3Object === 'function' && v.isMnDsl3Object(parsed)) {
+      return { parsed: v.compileMnDsl3(parsed, motionOpts), origin: 'MN-DSL/3' };
+    }
+    return { parsed, origin: (parsed && (parsed.schema || parsed.format)) || 'mn-geo-motion/2.0' };
   }
 
   async function handleExportMotionJson(bd, saveToDisk = false) {
     setError('');
     const jsonTa = bd.querySelector('#mn-ag-json-input');
+    const v = getVault();
 
     try {
       let exported = exportBoardCanonicalJsonObject(bd);
       if (!exported && saveToDisk && jsonTa) {
         const curRaw = (jsonTa.value || '').trim();
         if (curRaw && !isPastedPromptText(curRaw)) {
-          const healed = validateAndHealAiGeoPlan(curRaw, getModalMotionControls(bd));
+          const resolved = await resolveRawInputToObject(curRaw, getModalMotionControls(bd));
+          const healed = validateAndHealAiGeoPlan(resolved.parsed, getModalMotionControls(bd));
           const cleanCopy = { ...healed };
           delete cleanCopy.healReport;
           if (!cleanCopy.schema) cleanCopy.schema = 'mn-geo-motion/2.0';
@@ -7369,27 +7128,39 @@ ${prob}`;
       }
 
       if (!exported) {
-        throw new Error('Trên trang hiện tại chưa có đối tượng hình học nào để xuất ra JSON.');
+        throw new Error('Trên trang hiện tại chưa có đối tượng hình học nào để xuất gói MinNote.');
       }
 
-      const jsonText = JSON.stringify(exported, null, 2);
+      let outText = JSON.stringify(exported, null, 2);
+      let isEncrypted = false;
+      if (v && typeof v.encodeToken === 'function') {
+        outText = await v.encodeToken(exported);
+        isEncrypted = outText.startsWith('MNTOK1-');
+      }
+
       if (jsonTa) {
-        jsonTa.value = jsonText;
+        jsonTa.value = outText;
         updateJsonPreviewStats();
       }
-      await copyTextSafe(jsonText);
+      await copyTextSafe(outText);
 
       if (saveToDisk) {
         const titleHint = (exported.meta && exported.meta.title) || exported.title || 'hinh_minnote';
-        await saveJsonFileToDisk(jsonText, titleHint);
+        await saveJsonFileToDisk(outText, titleHint, isEncrypted ? '.mngeo' : '.json');
       } else {
-        showAppToast('📋 Đã chép JSON chuẩn (mn-geo-motion/2.0) từ bảng vào Clipboard!', 'success');
+        showAppToast(
+          isEncrypted
+            ? '🔒 Đã xuất & chép mã kín MinNote (MNTOK1 · AES-256-GCM) vào Clipboard!'
+            : '📋 Đã chép JSON chuẩn (mn-geo-motion/2.0) từ bảng vào Clipboard!',
+          'success'
+        );
       }
     } catch (err) {
-      setError((err && err.message) ? err.message : 'Không thể xuất JSON hình học.');
+      setError((err && err.message) ? err.message : 'Không thể xuất gói dữ liệu hình học.');
     }
   }
 
+  let _statsSeq = 0;
   function updateJsonPreviewStats(precomputedReport) {
     const bd = ensureModal();
     if (!bd) return;
@@ -7398,21 +7169,23 @@ ${prob}`;
     if (!statsEl) return;
 
     if (!raw) {
-      statsEl.innerHTML = '<span class="mn-ag-stat-pill">Tự động kiểm chứng &amp; sửa lỗi ràng buộc chuẩn mn-geo-motion/2.0</span>';
+      statsEl.innerHTML = '<span class="mn-ag-stat-pill">Hỗ trợ mã kín MNTOK1 · gói .mngeo · chuẩn MN-DSL/3 · JSON cũ mn-geo-motion/2.0</span>';
       return;
     }
 
     if (isPastedPromptText(raw)) {
-      statsEl.innerHTML = '<span class="mn-ag-stat-pill info">ℹ Đây là nội dung Prompt mẫu — hãy dán vào ChatGPT/Claude/Gemini rồi chép khối JSON kết quả dán lại vào ô này.</span>';
+      statsEl.innerHTML = '<span class="mn-ag-stat-pill info">ℹ Đây là nội dung Prompt MN-DSL/3 — hãy dán vào ChatGPT/Claude/Gemini rồi dán khối kết quả trả về vào ô này.</span>';
       return;
     }
 
-    try {
-      const parsed = extractJsonObject(raw);
+    const mySeq = ++_statsSeq;
+    const renderStatsForParsed = (parsed, originTag) => {
+      if (mySeq !== _statsSeq) return;
       if (parsed && parsed.format === 'tikzvid-project/1') {
         const revCnt = Array.isArray(parsed.revisions) ? parsed.revisions.length : 0;
         const hasOut = !!(parsed.state && (parsed.state.out_tikz || parsed.state.tikz));
         statsEl.innerHTML = [
+          originTag === 'MNTOK1' ? '<span class="mn-ag-stat-pill ok">🔒 Mã kín MNTOK1</span>' : '',
           '<span class="mn-ag-stat-pill ok">Dự án BetaTikz (tikzvid-project/1)</span>',
           `<span class="mn-ag-stat-pill">${hasOut ? 'Có mã out_tikz chuyển động' : 'Tĩnh'}</span>`,
           revCnt ? `<span class="mn-ag-stat-pill">${revCnt} phiên bản</span>` : ''
@@ -7420,10 +7193,12 @@ ${prob}`;
         return;
       }
 
-      const rep = precomputedReport || validateAndHealAiGeoPlan(raw, getModalMotionControls(bd)).healReport;
-      const schemaTag = (parsed && parsed.schema) ? String(parsed.schema) : 'mn-geo-motion/2.0';
+      const rep = precomputedReport || validateAndHealAiGeoPlan(parsed, getModalMotionControls(bd)).healReport;
+      const badge = originTag === 'MNTOK1' || originTag === 'MNTOK1+MN3'
+        ? '🔒 Mã kín MNTOK1 (AES-256-GCM)'
+        : (originTag === 'MN-DSL/3' ? '⚡ Chuẩn lệnh MN-DSL/3' : `✓ ${(parsed && parsed.schema) ? String(parsed.schema) : 'mn-geo-motion/2.0'}`);
       const pills = [
-        `<span class="mn-ag-stat-pill ok">✓ ${schemaTag}</span>`,
+        `<span class="mn-ag-stat-pill ok">${badge}</span>`,
         `<span class="mn-ag-stat-pill">${rep.stats.pointCount} điểm · ${rep.stats.totalOps} lệnh (${rep.stats.is3D ? '3D' : '2D'})</span>`
       ];
       if (rep.fixedCount > 0) {
@@ -7433,9 +7208,28 @@ ${prob}`;
         pills.push(`<span class="mn-ag-stat-pill warn" title="${rep.warnings.join(' | ').replace(/"/g, '&quot;')}">⚠ ${rep.warnings.length} lưu ý</span>`);
       }
       statsEl.innerHTML = pills.join('');
+    };
+
+    const v = getVault();
+    if (v && typeof v.isMnTok1String === 'function' && v.isMnTok1String(raw)) {
+      statsEl.innerHTML = '<span class="mn-ag-stat-pill info">🔓 Đang xác thực &amp; giải mã gói kín MNTOK1...</span>';
+      resolveRawInputToObject(raw, getModalMotionControls(bd))
+        .then(({ parsed, origin }) => renderStatsForParsed(parsed, origin))
+        .catch((err) => {
+          if (mySeq !== _statsSeq) return;
+          const msg = String(err && err.message ? err.message : err).slice(0, 64);
+          statsEl.innerHTML = `<span class="mn-ag-stat-pill warn">Gói MNTOK1 không hợp lệ: ${msg}</span>`;
+        });
+      return;
+    }
+
+    try {
+      const parsed = extractJsonObject(raw);
+      const isDsl3 = !!(v && typeof v.isMnDsl3Object === 'function' && v.isMnDsl3Object(parsed));
+      renderStatsForParsed(parsed, isDsl3 ? 'MN-DSL/3' : (parsed && parsed.schema));
     } catch (err) {
       const msg = String(err && err.message ? err.message : err).slice(0, 56);
-      statsEl.innerHTML = `<span class="mn-ag-stat-pill warn">JSON chưa hợp lệ: ${msg}</span>`;
+      statsEl.innerHTML = `<span class="mn-ag-stat-pill warn">Dữ liệu chưa hợp lệ: ${msg}</span>`;
     }
   }
 
@@ -7445,11 +7239,11 @@ ${prob}`;
     if (!bd || !b) return;
     const raw = (bd.querySelector('#mn-ag-json-input').value || '').trim();
     if (!raw) {
-      setError('Vui lòng dán khối JSON dựng hình hoặc chọn tệp .json trước khi dựng lên bảng.');
+      setError('Vui lòng dán mã kín MNTOK1, khối JSON MN-DSL/3 từ AI hoặc chọn tệp .mngeo / .json trước khi dựng lên bảng.');
       return;
     }
     if (isPastedPromptText(raw)) {
-      setError('Ô nhập đang chứa nội dung Prompt hướng dẫn. Hãy gửi Prompt này cho AI (ChatGPT/Claude/Gemini) rồi dán kết quả JSON trả về vào đây.');
+      setError('Ô nhập đang chứa nội dung Prompt hướng dẫn. Hãy gửi Prompt này cho AI (ChatGPT/Claude/Gemini) rồi dán kết quả trả về vào đây.');
       updateJsonPreviewStats();
       return;
     }
@@ -7459,14 +7253,15 @@ ${prob}`;
     setBusy(true);
 
     try {
-      const parsed = extractJsonObject(raw);
+      const resolved = await resolveRawInputToObject(raw, mCtrl);
+      const parsed = resolved.parsed;
       const isBetaTikz = !!(parsed && parsed.format === 'tikzvid-project/1');
       const hasDirectGeometry = !!(parsed && parsed.geometry && parsed.geometry.points && (Array.isArray(parsed.geometry.points) ? parsed.geometry.points.length : Object.keys(parsed.geometry.points).length));
 
       let payloadToImport = parsed;
       let healedPlan = null;
       if (!isBetaTikz && !hasDirectGeometry) {
-        healedPlan = validateAndHealAiGeoPlan(raw, mCtrl);
+        healedPlan = validateAndHealAiGeoPlan(parsed, mCtrl);
         healedPlan.motion = {
           ...(healedPlan.motion || {}),
           preset: (parsed.motion && parsed.motion.preset) || mCtrl.preset,
@@ -7893,7 +7688,8 @@ ${prob}`;
     const stageTimer = setTimeout(() => { if (modalState.busy) setStage(2); }, 900);
 
     try {
-      const aiRes = await window.MinNoteMeaSync.executeAiPrompt(userPrompt, AI_GEO_SYSTEM_PROMPT, {
+      const aiRes = await window.MinNoteMeaSync.executeAiPrompt(userPrompt, '', {
+        promptId: AI_GEO_SYSTEM_PROMPT_ID,
         provider: modalState.selectedProvider || undefined,
         model: modalState.selectedModel || undefined,
         imageBase64: hasImg ? modalState.imgBase64 : undefined,
@@ -7907,12 +7703,21 @@ ${prob}`;
       const healedPlan = validateAndHealAiGeoPlan(rawContent);
       const compiled = compileAiGeoPlan(healedPlan, b, modalState.anchorBox);
 
-      // Populate JSON tab with healed plan so user can inspect / export right away
+      // Populate JSON tab with protected MNTOK1 token so user can copy/save right away
       const jsonTa = bd.querySelector('#mn-ag-json-input');
       if (jsonTa) {
         const cleanOut = { ...healedPlan };
         delete cleanOut.healReport;
-        jsonTa.value = JSON.stringify(cleanOut, null, 2);
+        const v = getVault();
+        if (v && typeof v.encodeToken === 'function') {
+          try {
+            jsonTa.value = await v.encodeToken(cleanOut);
+          } catch (_) {
+            jsonTa.value = JSON.stringify(cleanOut, null, 2);
+          }
+        } else {
+          jsonTa.value = JSON.stringify(cleanOut, null, 2);
+        }
       }
 
       setStage(3);
@@ -8214,6 +8019,7 @@ ${prob}`;
         anchorBox
       });
     },
+    AI_GEO_SYSTEM_PROMPT_ID,
     AI_GEO_SYSTEM_PROMPT,
     buildDetailedExternalPrompt,
     buildCompactExternalPrompt,
@@ -8224,7 +8030,6 @@ ${prob}`;
     simulatePlanCoords,
     convertGeometryBlockToOps,
     validateAndHealAiGeoPlan,
-    buildDetailedExternalPrompt,
     getSystemPrompt: () => AI_GEO_SYSTEM_PROMPT,
     refineTikzConstraints,
     compileAiGeoPlan,

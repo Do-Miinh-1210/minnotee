@@ -365,6 +365,7 @@ namespace MinNote.Services
 
         public async Task<TikzRenderResult> RenderTikzAsync(string tikzSource, string? defs = null, Action<string>? log = null)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Tikz, "Biên dịch TikZ");
             if (string.IsNullOrWhiteSpace(tikzSource))
                 throw new InvalidOperationException("Mã TikZ đang trống.");
             EnsureSafeTexSource(tikzSource, defs);
@@ -502,6 +503,7 @@ namespace MinNote.Services
 
         public async Task<string> TraceTikzAsync(string tikzSource, string? defs = null, Action<string>? log = null)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Tikz, "Truy vết tọa độ TikZ");
             if (string.IsNullOrWhiteSpace(tikzSource))
                 throw new InvalidOperationException("Mã TikZ đang trống.");
             EnsureSafeTexSource(tikzSource, defs);

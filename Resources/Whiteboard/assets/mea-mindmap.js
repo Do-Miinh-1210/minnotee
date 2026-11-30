@@ -2669,13 +2669,15 @@
       btnGen.innerHTML = '<span>⏳ AI đang tư duy &amp; phân nhánh...</span>';
     }
 
-    const sysPrompt = 'Bạn là chuyên gia sư phạm Toán học THPT. Hãy tạo dàn ý sơ đồ tư duy (Mindmap) chuẩn khoa học, ngắn gọn, súc tích cho bài học được yêu cầu. BẮT BUỘC sử dụng công thức toán học LaTeX kẹp trong dấu $...$ cho các công thức, định lý, điều kiện. Định dạng thuần Markdown: Tiêu đề gốc #, nhánh chính ##, nhánh con -. Không giải thích thêm ngoài dàn ý Markdown.';
     const userPrompt = `Hãy lập sơ đồ tư duy toán học cho chủ đề: ${topic}`;
 
-    // 1. Unified MatrixExamAI Pro Shared AI Sync (MinNoteMeaSync)
+    // 1. Unified MatrixExamAI Pro Shared AI Sync (MinNoteMeaSync — System Prompt giải mã trong RAM C# từ minnote.vault.mnsec)
     if (window.MinNoteMeaSync && typeof window.MinNoteMeaSync.executeAiPrompt === 'function') {
       try {
-        const res = await window.MinNoteMeaSync.executeAiPrompt(userPrompt, sysPrompt, { temperature: 0.3 });
+        const res = await window.MinNoteMeaSync.executeAiPrompt(userPrompt, '', {
+          promptId: 'mindmap_ai',
+          temperature: 0.3
+        });
         const md = cleanAiMarkdownResponse(typeof res === 'string' ? res : (res && (res.text || res.content || res.reply || res.markdown)));
         if (md && md.length > 10) {
           window.onAiMindmapGenerated(md);

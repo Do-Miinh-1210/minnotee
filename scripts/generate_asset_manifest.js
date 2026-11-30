@@ -22,7 +22,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-const ALLOWED_EXTENSIONS = new Set(['.html', '.js', '.css']);
+const ALLOWED_EXTENSIONS = new Set(['.html', '.js', '.css', '.mnsec']);
 
 function walkWhiteboardAssets(rootDir, currentDir, results) {
   const entries = fs.readdirSync(currentDir, { withFileTypes: true });
@@ -71,6 +71,11 @@ function main() {
     return { relPath, sha256 };
   });
 
+  const pakPath = path.join(repoRoot, 'Resources', 'minnote.mnpak');
+  const pakSha256 = fs.existsSync(pakPath)
+    ? crypto.createHash('sha256').update(fs.readFileSync(pakPath)).digest('hex').toLowerCase()
+    : '';
+
   const generatedUtc = new Date().toISOString();
   const lines = [
     '/*',
@@ -103,6 +108,7 @@ function main() {
     '    {',
     `        public const string GeneratedUtc = "${escapeCSharpString(generatedUtc)}";`,
     `        public const int FileCount = ${entries.length};`,
+    `        public const string PakSha256 = "${escapeCSharpString(pakSha256)}";`,
     '',
     '        public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =',
     '            new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)',

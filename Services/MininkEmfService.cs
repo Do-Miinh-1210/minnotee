@@ -269,6 +269,7 @@ namespace MinNote.Services
         /// </summary>
         public async Task<byte[]?> ConvertSvgToEmfAsync(string svgContent, int timeoutMs = 15000, Action<string>? log = null, CancellationToken ct = default)
         {
+            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Whiteboard, "Xuất vector EMF");
             if (string.IsNullOrWhiteSpace(svgContent))
                 return null;
 

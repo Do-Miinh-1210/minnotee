@@ -27,9 +27,9 @@
     <UseWPF>true</UseWPF>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>0.0.9.41</Version>
-    <AssemblyVersion>0.0.9.41</AssemblyVersion>
-    <FileVersion>0.0.9.41</FileVersion>
+    <Version>0.1.0.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
     <Authors>Đỗ Miinh Math</Authors>
     <Company>Đỗ Miinh Math</Company>
     <Product>MinNote</Product>
@@ -57,8 +57,18 @@
 
   <ItemGroup>
     <Resource Include="Assets\**" />
-    <None Update="Resources\**">
+    <!-- DEBUG: dùng trực tiếp thư mục Whiteboard rời để phát triển nhanh -->
+    <None Update="Resources\Whiteboard\**" Condition="'$(Configuration)' == 'Debug'">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <!-- RELEASE: chỉ đóng gói duy nhất container mã hóa minnote.mnpak (không copy file .js/.css/.html rời lên ổ cứng khách hàng) -->
+    <None Update="Resources\Whiteboard\**" Condition="'$(Configuration)' == 'Release'">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+      <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+    </None>
+    <None Include="Resources\minnote.mnpak" Condition="'$(Configuration)' == 'Release' And Exists('Resources\minnote.mnpak')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
     <None Update="mea_stroke_core.dll">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

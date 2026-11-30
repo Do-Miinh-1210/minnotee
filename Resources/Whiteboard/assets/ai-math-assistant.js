@@ -514,16 +514,13 @@
     statusText.innerText = "Đang nhận diện nét chữ...";
     statusText.style.color = "";
 
-    const ocrPrompt =
-      "This image shows a handwritten math formula, equation, or function. Extract the exact math formula. Return ONLY the formula string (e.g. '2x + 3 = 5' or 'y = 4x^2 - 3'). No explanation, no markdown.";
-    const ocrSystem =
-      "You are a precise mathematical handwriting OCR engine. Return ONLY the exact single-line math formula or expression with no commentary and no markdown fences.";
     const base64 = captured.dataUrl ? captured.dataUrl.replace(/^data:image\/\w+;base64,/, "") : "";
 
-    // Cách 0 (Ưu tiên): Dùng khóa AI & model đồng bộ từ MatrixExamAI Pro
+    // Cách 0 (Ưu tiên): Dùng khóa AI & model đồng bộ từ MatrixExamAI Pro (System/User Prompt giải mã trong RAM C# từ minnote.vault.mnsec)
     if (base64 && window.MinNoteMeaSync && typeof window.MinNoteMeaSync.executeAiPrompt === "function") {
       try {
-        const syncRes = await window.MinNoteMeaSync.executeAiPrompt(ocrPrompt, ocrSystem, {
+        const syncRes = await window.MinNoteMeaSync.executeAiPrompt("", "", {
+          promptId: "math_ocr",
           imageBase64: base64,
           imageMimeType: "image/png",
           timeoutMs: 120000
@@ -540,8 +537,21 @@
       }
     }
 
-    // Cách A (Dự phòng): Nếu có Gemini API Key lưu cục bộ trong localStorage
-    const geminiKey = localStorage.getItem("note_gemini_api_key");
+    // Cách A (Dự phòng): Nếu có Gemini API Key lưu cục bộ (giải mã qua MinNoteVault.secureStorage)
+    let geminiKey = "";
+    try {
+      if (window.MinNoteVault && window.MinNoteVault.secureStorage) {
+        geminiKey = (await window.MinNoteVault.secureStorage.getItem("note_gemini_api_key")) || "";
+      } else {
+        geminiKey = localStorage.getItem("note_gemini_api_key") || "";
+      }
+    } catch (_) {
+      geminiKey = "";
+    }
+    const vaultOcr = (window.MinNoteVault && typeof window.MinNoteVault.resolveMobilePrompt === "function")
+      ? await window.MinNoteVault.resolveMobilePrompt("math_ocr").catch(() => null)
+      : null;
+    const ocrPrompt = (vaultOcr && vaultOcr.userTemplate) || "Extract the exact math formula from this image. Return ONLY the formula string.";
     if (base64 && geminiKey && geminiKey.trim()) {
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey.trim())}`, {

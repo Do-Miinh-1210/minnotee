@@ -52,6 +52,9 @@ public sealed class GiftTrialPayload
 
     [JsonPropertyName("features")]
     public List<string> Features { get; set; } = new();
+
+    [JsonPropertyName("kb")]
+    public Dictionary<string, string>? KeyBundle { get; set; }
 }
 
 /// <summary>

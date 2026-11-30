@@ -5460,23 +5460,8 @@
     lastResult: null
   };
 
-  const DOMIINH_AI_SYSTEM_PROMPT =
-    'Bạn là chuyên gia TikZ Toán học phong cách Thầy Đỗ Minh (MatrixExamAI Pro v5). ' +
-    'Hãy tối ưu mã TikZ sau sao cho tọa độ gọn đẹp (số nguyên hoặc .5 sạch), dùng declare function={...}, ' +
-    'every node/.style={font=\\normalsize}, không dùng line cap=round, không dòng trống, không preamble, ' +
-    'gộp các đoạn nét đứt vào 1 lệnh \\draw[dashed, line width=0.4pt] ...; và nét liền vào 1 lệnh \\draw[line width=0.6pt] ...;, ' +
-    'điểm circle (0.4pt) và nhãn \\foreach \\p/\\g dùng shift={(\\g:9pt)}. ' +
-    'CHỈ trả về đúng một khối \\begin{tikzpicture}...\\end{tikzpicture}, không giải thích thêm.';
-
-  const DOMIINH_AI_GRAPH_PROMPT =
-    'Bạn là chuyên gia vẽ Đồ thị hàm số TikZ phong cách Thầy Đỗ Minh (MatrixExamAI Pro v5 / tikz-domiinhmath). ' +
-    'Hãy tối ưu mã TikZ đồ thị sau giữ nguyên chính xác hàm số, tiệm cận, cực trị, điểm và miền tích phân: ' +
-    'dùng [line join=round, every node/.style={font=\\normalsize}, declare function={f(\\x)=...; xmin=...; xmax=...; ymin=...; ymax=...;}], ' +
-    'KHÔNG dùng line cap=round, KHÔNG dòng trống, KHÔNG preamble, lượng giác radian có r (sin(\\x r)), ' +
-    'trục [-Stealth, line width=0.7pt], đồ thị [line width=0.6pt, smooth, samples=150] trong scope có \\clip (xmin,ymin) rectangle (xmax,ymax);, ' +
-    'tiệm cận [dashed, line width=0.6pt] vẽ SAU \\clip và TRƯỚC đồ thị, tách nhánh không vắt qua tiệm cận, ' +
-    'điểm đồ thị \\fill (x,y) circle (1pt);, miền tích phân dùng pattern={Lines[angle=45, distance=4pt, line width=0.3pt]}, pattern color=gray!70, ' +
-    'nhãn số trục không chạm đường gióng. CHỈ trả về đúng một khối \\begin{tikzpicture}...\\end{tikzpicture}, không giải thích thêm.';
+  // Prompt tối ưu TikZ (tikz_optimize_geo & tikz_optimize_graph) được lưu mã hóa trong
+  // minnote.vault.mnsec và chỉ giải mã trong RAM C# (PromptVaultService) khi thực thi AI.
 
   const ANIM_FX_CLASSES = new Set([
     'draw', 'chalk', 'glow', 'pop', 'pulse', 'fade', 'wipe', 'stamp'
@@ -6193,8 +6178,11 @@
           (isGraphMode
             ? 'Hãy tối ưu mã TikZ đồ thị hàm số sau giữ nguyên chính xác hàm số, tiệm cận, điểm và miền tích phân:\n\n'
             : 'Hãy tối ưu mã TikZ sau giữ nguyên chính xác hình học và nhãn điểm:\n\n') + txt,
-          isGraphMode ? DOMIINH_AI_GRAPH_PROMPT : DOMIINH_AI_SYSTEM_PROMPT,
-          { timeoutMs: 180000 }
+          '',
+          {
+            promptId: isGraphMode ? 'tikz_optimize_graph' : 'tikz_optimize_geo',
+            timeoutMs: 180000
+          }
         );
         const cleaned = extractTikzBlock(res && res.content);
         if (cleaned && cleaned.includes('\\begin{tikzpicture}')) {

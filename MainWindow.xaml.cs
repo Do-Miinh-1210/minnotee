@@ -47,7 +47,7 @@ namespace MinNote
             RegexOptions.IgnoreCase | RegexOptions.Compiled);
         private static readonly HashSet<string> AllowedSaveExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
-            "gif", "webm", "mp4", "tex", "json", "svg", "png", "pdf", "txt", "nrn"
+            "gif", "webm", "mp4", "tex", "json", "mngeo", "mnsec", "svg", "png", "pdf", "txt", "nrn"
         };
         private static readonly HashSet<string> BlockedExecutableExtensions = new(StringComparer.OrdinalIgnoreCase)
         {
@@ -200,6 +200,8 @@ namespace MinNote
 
             // Kích hoạt & đồng bộ bản quyền Cloud; bảng viết chỉ mở khi license đã ký có quyền "whiteboard"
             RunLockedMid.Text = HardwareInfoService.GetMachineId();
+            LicenseCapabilityService.Instance.CapabilityChanged += (_, _) =>
+                Dispatcher.Invoke(() => _ = PushCapabilityToWebViewAsync());
             OnLicense(SupabaseLicenseService.Instance.GetCurrentLicense());
             SupabaseLicenseService.Instance.LicenseChanged += (s, info) => Dispatcher.Invoke(() => OnLicense(info));
             _ = SyncLicenseAsync();
@@ -478,6 +480,58 @@ namespace MinNote
             }
         }
 
+        private bool _usingEncryptedPak;
+
+        private void CoreWebView2_EncryptedPakResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            try
+            {
+                if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var uri)) return;
+                if (!string.Equals(uri.Host, "minnote.app", StringComparison.OrdinalIgnoreCase)) return;
+
+                string relPath = uri.AbsolutePath.TrimStart('/');
+                if (string.IsNullOrEmpty(relPath)) relPath = "index.html";
+
+                var env = WvWhiteboard?.CoreWebView2?.Environment;
+                if (env == null) return;
+
+                if (EncryptedAssetPackService.Instance.TryReadAsset(relPath, out byte[] bytes, out string mime))
+                {
+                    if (string.Equals(relPath, "index.html", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log($"[MNPAK1] Served index.html from RAM ({bytes.Length}B)");
+                    }
+                    var ms = new MemoryStream(bytes, writable: false);
+                    string cacheControl = relPath.EndsWith(".js", StringComparison.OrdinalIgnoreCase) ||
+                                          relPath.EndsWith(".mnsec", StringComparison.OrdinalIgnoreCase)
+                        ? "no-store"
+                        : "public, max-age=3600";
+                    string headers =
+                        $"Content-Type: {mime}\r\n" +
+                        $"Content-Length: {bytes.Length}\r\n" +
+                        $"Cache-Control: {cacheControl}\r\n" +
+                        "Access-Control-Allow-Origin: https://minnote.app";
+                    e.Response = env.CreateWebResourceResponse(ms, 200, "OK", headers);
+                }
+                else
+                {
+                    if (!relPath.EndsWith("favicon.ico", StringComparison.OrdinalIgnoreCase))
+                    {
+                        Log($"[MNPAK1] 404 Not Found in pack: {relPath}");
+                    }
+                    e.Response = env.CreateWebResourceResponse(
+                        new MemoryStream(Array.Empty<byte>()),
+                        404,
+                        "Not Found",
+                        "Content-Type: text/plain; charset=utf-8");
+                }
+            }
+            catch (Exception ex)
+            {
+                Log($"[MNPAK1] WebResourceRequested error for {e.Request.Uri}: {ex.Message}");
+            }
+        }
+
         private async Task InitializeWhiteboardAsync()
         {
             Log("InitializeWhiteboardAsync start");
@@ -487,22 +541,50 @@ namespace MinNote
             {
                 if (_isInitialized) return;
 
-                string? whiteboardDir = FindWhiteboardDirectory();
-                if (string.IsNullOrEmpty(whiteboardDir))
-                {
-                    ShowErrorState("Không tìm thấy tệp tài nguyên Resources/Whiteboard/index.html.");
-                    return;
-                }
+#if !DEBUG
+                // Chặn chèn --remote-debugging-port từ biến môi trường bên ngoài ở bản Release
+                try { Environment.SetEnvironmentVariable("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", null); } catch { }
+#endif
 
-                var (integrityOk, tamperedFiles) = AssetIntegrityService.VerifyWhiteboardAssets(whiteboardDir, Log);
-                if (!integrityOk)
+                string? pakPath = null;
+                string? whiteboardDir = null;
+                _usingEncryptedPak = false;
+
+#if !DEBUG
+                pakPath = EncryptedAssetPackService.FindPakPath();
+                if (!string.IsNullOrEmpty(pakPath))
                 {
-                    string detail = tamperedFiles != null && tamperedFiles.Count > 0
-                        ? string.Join("; ", tamperedFiles)
-                        : "unknown";
-                    Log($"[Integrity] Whiteboard asset verification FAILED: {detail}");
-                    ShowErrorState("Phát hiện tệp tài nguyên ứng dụng bị thay đổi hoặc thiếu tính toàn vẹn. Vui lòng cài đặt lại MinNote bản chính thức từ trang phát hành.");
-                    return;
+                    var (pakOk, pakIssues) = AssetIntegrityService.VerifySecurePak(pakPath, Log);
+                    if (!pakOk)
+                    {
+                        string detail = pakIssues != null && pakIssues.Count > 0 ? string.Join("; ", pakIssues) : "unknown";
+                        Log($"[Integrity] Encrypted minnote.mnpak verification FAILED: {detail}");
+                        ShowErrorState("Phát hiện gói tài nguyên bảo mật minnote.mnpak bị thay đổi hoặc hỏng. Vui lòng cài đặt lại MinNote bản chính thức.");
+                        return;
+                    }
+                    _usingEncryptedPak = true;
+                }
+#endif
+
+                if (!_usingEncryptedPak)
+                {
+                    whiteboardDir = FindWhiteboardDirectory();
+                    if (string.IsNullOrEmpty(whiteboardDir))
+                    {
+                        ShowErrorState("Không tìm thấy tệp tài nguyên Whiteboard (minnote.mnpak hoặc Resources/Whiteboard/index.html).");
+                        return;
+                    }
+
+                    var (integrityOk, tamperedFiles) = AssetIntegrityService.VerifyWhiteboardAssets(whiteboardDir, Log);
+                    if (!integrityOk)
+                    {
+                        string detail = tamperedFiles != null && tamperedFiles.Count > 0
+                            ? string.Join("; ", tamperedFiles)
+                            : "unknown";
+                        Log($"[Integrity] Whiteboard asset verification FAILED: {detail}");
+                        ShowErrorState("Phát hiện tệp tài nguyên ứng dụng bị thay đổi hoặc thiếu tính toàn vẹn. Vui lòng cài đặt lại MinNote bản chính thức từ trang phát hành.");
+                        return;
+                    }
                 }
 
                 var prewarmed = App.TakePrewarmedEnvTask();
@@ -559,11 +641,28 @@ namespace MinNote
 
                 WvWhiteboard.DefaultBackgroundColor = System.Drawing.Color.Transparent;
 
-                WvWhiteboard.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                    "minnote.app",
-                    whiteboardDir,
-                    CoreWebView2HostResourceAccessKind.Allow
-                );
+                if (_usingEncryptedPak)
+                {
+                    // KHÔNG gọi SetVirtualHostNameToFolderMapping cho minnote.app vì VirtualHost sẽ chặn trước WebResourceRequested.
+                    // Dùng AddWebResourceRequestedFilter với RequestSourceKinds.All để chặn mọi request (Document + Worker + ServiceWorker)
+                    // ngay ở tầng URLLoader trước DNS/TLS, giữ nguyên Secure Context https://minnote.app + IndexedDB/localStorage cũ
+                    // trong khi giải mã 100% tài nguyên từ minnote.mnpak trong RAM!
+                    WvWhiteboard.CoreWebView2.AddWebResourceRequestedFilter(
+                        "https://minnote.app/*",
+                        CoreWebView2WebResourceContext.All,
+                        CoreWebView2WebResourceRequestSourceKinds.All
+                    );
+                    WvWhiteboard.CoreWebView2.WebResourceRequested += CoreWebView2_EncryptedPakResourceRequested;
+                    Log("Encrypted RAM asset host attached for https://minnote.app/* (All source kinds)");
+                }
+                else
+                {
+                    WvWhiteboard.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                        "minnote.app",
+                        whiteboardDir!,
+                        CoreWebView2HostResourceAccessKind.Allow
+                    );
+                }
                 WvWhiteboard.CoreWebView2.SetVirtualHostNameToFolderMapping(
                     "minnote-rec.local",
                     NativeScreenRecorder.GetTempDir(),
@@ -2323,8 +2422,9 @@ namespace MinNote
                     else if (msgType == "MEA_AI_EXECUTE")
                     {
                         string reqId = GetJsonString(root, "id");
-                        string prompt = GetJsonString(root, "prompt");
-                        string? systemPrompt = GetJsonOptionalString(root, "systemPrompt");
+                        string? promptId = GetJsonOptionalString(root, "promptId");
+                        string rawUserPrompt = GetJsonString(root, "prompt");
+                        string? rawSystemPrompt = GetJsonOptionalString(root, "systemPrompt");
                         string? prov = GetJsonOptionalString(root, "provider");
                         string? model = GetJsonOptionalString(root, "model");
                         string? rawKeys = GetJsonOptionalString(root, "rawKeys") ?? GetJsonOptionalString(root, "apiKey");
@@ -2335,6 +2435,11 @@ namespace MinNote
                         {
                             try
                             {
+                                string reqFeature = PromptVaultService.Instance.RequiredFeatureForPrompt(promptId);
+                                LicenseCapabilityService.Instance.RequireFeature(reqFeature, $"Thực thi AI ({promptId ?? "custom"})");
+                                string prompt = PromptVaultService.Instance.ResolveUserPrompt(promptId, rawUserPrompt);
+                                string? systemPrompt = PromptVaultService.Instance.ResolveSystemPrompt(promptId, rawSystemPrompt);
+
                                 var res = await MatrixExamSyncService.Instance.ExecutePromptAsync(
                                     prompt, systemPrompt, prov, model, rawKeys, imageBase64, imageMime);
                                 if (res.Ok)
@@ -2362,6 +2467,138 @@ namespace MinNote
                                 await PostMeaSyncResultAsync(reqId, false, null, exMea.Message);
                             }
                         });
+                    }
+                    else if (msgType == "MN_CAPABILITY_GET")
+                    {
+                        string reqId = GetJsonString(root, "id");
+                        await PostMeaSyncResultAsync(reqId, true, LicenseCapabilityService.Instance.BuildWebViewCapabilityPayload());
+                    }
+                    else if (msgType == "MN_VAULT_GET_PUBLIC")
+                    {
+                        string reqId = GetJsonString(root, "id");
+                        string kind = (GetJsonOptionalString(root, "kind") ?? "prompt").Trim().ToLowerInvariant();
+                        string key = (GetJsonOptionalString(root, "key") ?? GetJsonOptionalString(root, "promptId") ?? string.Empty).Trim();
+
+                        try
+                        {
+                            if (kind == "status")
+                            {
+                                await PostMeaSyncResultAsync(reqId, true, PromptVaultService.Instance.GetStatusSnapshot());
+                            }
+                            else if (kind == "feature_config")
+                            {
+                                if (PromptVaultService.Instance.TryGetFeatureConfig(key, out string rawJson))
+                                {
+                                    await PostMeaSyncResultAsync(reqId, true, new { id = key, json = rawJson });
+                                }
+                                else
+                                {
+                                    await PostMeaSyncResultAsync(reqId, false, null, $"Thiếu khóa tính năng hợp lệ để giải mã cấu hình '{key}'.");
+                                }
+                            }
+                            else if (kind == "config")
+                            {
+                                if (PromptVaultService.Instance.TryGetPublicConfig(key, out string rawJson))
+                                {
+                                    await PostMeaSyncResultAsync(reqId, true, new { id = key, json = rawJson });
+                                }
+                                else
+                                {
+                                    await PostMeaSyncResultAsync(reqId, false, null, $"Không tìm thấy hoặc không có quyền truy cập cấu hình công khai '{key}'.");
+                                }
+                            }
+                            else
+                            {
+                                if (PromptVaultService.Instance.TryGetPublicPrompt(key, out var entry) && entry != null)
+                                {
+                                    await PostMeaSyncResultAsync(reqId, true, new
+                                    {
+                                        id = entry.Id,
+                                        version = entry.Version,
+                                        category = entry.Category,
+                                        template = entry.SystemTemplate
+                                    });
+                                }
+                                else
+                                {
+                                    await PostMeaSyncResultAsync(reqId, false, null, $"Prompt '{key}' thuộc vùng bảo mật nội bộ hoặc không tồn tại.");
+                                }
+                            }
+                        }
+                        catch (Exception exVault)
+                        {
+                            await PostMeaSyncResultAsync(reqId, false, null, exVault.Message);
+                        }
+                    }
+                    else if (msgType == "MN_TOK_ENCODE")
+                    {
+                        string reqId = GetJsonString(root, "id");
+                        try
+                        {
+                            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Whiteboard, "Mã hóa gói kín MNTOK1");
+                            string rawJson = GetJsonOptionalString(root, "json") ?? string.Empty;
+                            if (string.IsNullOrWhiteSpace(rawJson) && root.TryGetProperty("payload", out var payloadEl))
+                            {
+                                rawJson = payloadEl.ValueKind == JsonValueKind.String
+                                    ? (payloadEl.GetString() ?? string.Empty)
+                                    : payloadEl.GetRawText();
+                            }
+                            if (string.IsNullOrWhiteSpace(rawJson))
+                            {
+                                await PostMeaSyncResultAsync(reqId, false, null, "Thiếu dữ liệu JSON để mã hóa MNTOK1.");
+                            }
+                            else
+                            {
+                                string token = MinNoteCryptoCodec.EncodeMnTok1(rawJson);
+                                await PostMeaSyncResultAsync(reqId, true, new { token, keyId = MinNoteCryptoCodec.DefaultKeyId });
+                            }
+                        }
+                        catch (Exception exTok)
+                        {
+                            await PostMeaSyncResultAsync(reqId, false, null, exTok.Message);
+                        }
+                    }
+                    else if (msgType == "MN_TOK_DECODE")
+                    {
+                        string reqId = GetJsonString(root, "id");
+                        try
+                        {
+                            LicenseCapabilityService.Instance.RequireFeature(LicenseGate.Whiteboard, "Giải mã gói kín MNTOK1");
+                            string? token = GetJsonOptionalString(root, "token");
+                            string? mnsecB64 = GetJsonOptionalString(root, "mnsecBase64");
+                            if (!string.IsNullOrWhiteSpace(token))
+                            {
+                                if (MinNoteCryptoCodec.TryDecodeMnTok1(token, out string decodedJson, out byte kid, out string err))
+                                {
+                                    await PostMeaSyncResultAsync(reqId, true, new { json = decodedJson, keyId = kid, format = "MNTOK1" });
+                                }
+                                else
+                                {
+                                    await PostMeaSyncResultAsync(reqId, false, null, err);
+                                }
+                            }
+                            else if (!string.IsNullOrWhiteSpace(mnsecB64))
+                            {
+                                byte[] blob = Convert.FromBase64String(mnsecB64);
+                                var opened = MinNoteCryptoCodec.OpenMnSec1(blob);
+                                await PostMeaSyncResultAsync(reqId, true, new
+                                {
+                                    json = opened.PlainText,
+                                    keyId = opened.KeyId,
+                                    contentType = opened.ContentType,
+                                    ecdsaVerified = opened.EcdsaVerified,
+                                    format = "MNSEC1"
+                                });
+                            }
+                            else
+                            {
+                                await PostMeaSyncResultAsync(reqId, false, null, "Thiếu chuỗi MNTOK1 hoặc dữ liệu MNSEC1 để giải mã.");
+                            }
+                        }
+                        catch (Exception exTok)
+                        {
+                            await PostMeaSyncResultAsync(reqId, false, null, exTok.Message);
+                        }
                     }
                     else if (msgType == "MEA_QB_LIST")
                     {
@@ -2627,7 +2864,9 @@ namespace MinNote
                             "webm" => "Video WebM (*.webm)|*.webm|Video MP4 (*.mp4)|*.mp4|Tất cả tệp (*.*)|*.*",
                             "mp4" => "Video MP4 (*.mp4)|*.mp4|Video WebM (*.webm)|*.webm|Tất cả tệp (*.*)|*.*",
                             "tex" => "Mã LaTeX / TikZ (*.tex)|*.tex|Tệp văn bản (*.txt)|*.txt|Tất cả tệp (*.*)|*.*",
-                            "json" => "Tệp JSON hình học (*.json)|*.json|Tất cả tệp (*.*)|*.*",
+                            "mngeo" => "Gói hình học MinNote (*.mngeo)|*.mngeo|Tệp JSON hình học (*.json)|*.json|Tất cả tệp (*.*)|*.*",
+                            "mnsec" => "Gói bảo mật MinNote (*.mnsec)|*.mnsec|Tất cả tệp (*.*)|*.*",
+                            "json" => "Tệp JSON hình học (*.json)|*.json|Gói hình học MinNote (*.mngeo)|*.mngeo|Tất cả tệp (*.*)|*.*",
                             "svg" => "Ảnh Vector SVG (*.svg)|*.svg|Tất cả tệp (*.*)|*.*",
                             "png" => "Ảnh PNG (*.png)|*.png|Tất cả tệp (*.*)|*.*",
                             "pdf" => "Tài liệu PDF (*.pdf)|*.pdf|Tất cả tệp (*.*)|*.*",
@@ -3025,6 +3264,23 @@ namespace MinNote
             {
                 Log($"PostMeaSyncEventAsync ({eventType}) error: {ex.Message}");
             }
+        }
+
+        private async Task PushCapabilityToWebViewAsync()
+        {
+            try
+            {
+                string payload = JsonSerializer.Serialize(new
+                {
+                    type = "MN_CAPABILITY_SYNC",
+                    capability = LicenseCapabilityService.Instance.BuildWebViewCapabilityPayload()
+                });
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    WvWhiteboard?.CoreWebView2?.PostWebMessageAsJson(payload);
+                });
+            }
+            catch { }
         }
 
         private async Task PostMeaSyncResultAsync(string reqId, bool ok, object? data, string? error = null)

@@ -26,13 +26,14 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-30T07:49:16.257Z";
-        public const int FileCount = 152;
+        public const string GeneratedUtc = "2026-11-30T13:56:07.151Z";
+        public const int FileCount = 154;
+        public const string PakSha256 = "e8934f513f7d3edb2b8a3a2e5535dec64cd548ae36e62985abfd6131e963da6b";
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             {
-                ["assets/ai-math-assistant.js"] = "9416df7e146c0a4a0e967bc6beef01c85a059022fbd5a44767256523687c3fdc",
+                ["assets/ai-math-assistant.js"] = "6da9d1458527c6879b895c7bc2d337723e4f29475b1267318720cff104cc5b9e",
                 ["assets/capacitor-1J9uW6WO.js"] = "bcb074d408316e8c4b28092f3e54073c5a24d4cbc847bee8f20075bf472ac8de",
                 ["assets/capacitor-5RdjjPDF.js"] = "3ec62af84d06cd4e261bed1ecdf78e3f0ee1b1702f53b900640d5485c5318bd3",
                 ["assets/capacitor-BCKVvV10.js"] = "04af0d7a180da111f2c32ff875050c3ce91b4693451a632db43455600a3364bc",
@@ -51,12 +52,12 @@ namespace MinNote.Services
                 ["assets/index-BQ73TrLm.css"] = "855533d581be85bd453f24b5daab51f49b5a94e7307c0f0a9b33429826cb712b",
                 ["assets/index-CTbULhps.js"] = "afb43959cd96f2e5acf27c0cd5274cb00f99131ca4e4233e4d2180572ce47f86",
                 ["assets/mea-mindmap.css"] = "a38a6d2bc7eed0c577eda5748127fc95dac41b2637516687c7cf9e769771c5c3",
-                ["assets/mea-mindmap.js"] = "71f2322084afdffdfe5eae5893712e371899b15ef51b614eedac380bd3bd8dd2",
+                ["assets/mea-mindmap.js"] = "c0893c04fb5764a05ee3065ddb43f810342c5a90d2397f212d778fa57a74f8aa",
                 ["assets/mea-question-card.css"] = "5d893e5006a3cc04e3873dd72f90b65da1df3f2ca122b2afce58e049ca95a974",
                 ["assets/mea-question-card.js"] = "668e9d13380886774e667efc5fb9e06a2d82fa6219439ef5cb67f97c9be29a9f",
                 ["assets/mea-whiteboard-theme.css"] = "abbb8dc6feb756bc69a6be86aa828346e1f72f9e28fa00cdd55e4aec24b39737",
                 ["assets/minnote-ai-geo.css"] = "9ed4bbf66349b15c9eda62204d80a1f0ec1ce94ee4f29a8090e1ea2e72c90693",
-                ["assets/minnote-ai-geo.js"] = "3939a6fecc49dbc99357c32f820059d4086559bf6a3f4ff9e84f775c9f4f3621",
+                ["assets/minnote-ai-geo.js"] = "e65fd7b54b18091756c8de660acecdbd8c3a548bccec28d925a1c85f538a2fac",
                 ["assets/minnote-cursor-presets.js"] = "06dab384f7f28c7e1d051eabac2ad7654de54f85ec0b0c8fc1b7496918238e4a",
                 ["assets/minnote-dialog.css"] = "4c7f1f210b84198809532249e42fcdd6fb10b05ff62b7168eb2eb7714692cb6e",
                 ["assets/minnote-dialog.js"] = "f33258d7e7dc53e431ce440e3990bfba658b4165db58af47bbfc23cc509fb39b",
@@ -65,22 +66,24 @@ namespace MinNote.Services
                 ["assets/minnote-geo-lock-ui.js"] = "77a1fce04b0592ae106f79a4583c48cf0447e513a7295569f732881aa7887372",
                 ["assets/minnote-geo-rigidity.js"] = "eb3e09ce5599d6969623870fa37b043ca004c2272405754092982165eeb9069a",
                 ["assets/minnote-hand-cursor.js"] = "f6e32bbd5642bed4608d1a30c0dd18fb11a222a4b531d0d237013f7af0a25241",
-                ["assets/minnote-mea-sync.js"] = "c33d3956a497b60f6b8ab9f9fa885260146afdb428dc18c7b60dac1f22022877",
+                ["assets/minnote-mea-sync.js"] = "ff9643d3aad178fa84cec2ab3fe3a8757dded4e1bdadb505efc71af8d148fa2d",
                 ["assets/minnote-mobile-bridge.js"] = "f7c530190a1fbd9338996484f441b08c8b36d3ad1005f7e53c10c42e621ea111",
-                ["assets/minnote-mobile-license.js"] = "c9eb81bdfbd8bbeff8e9e57cf91b35d4c4894e85da13cb44fe3967ccadf6d65b",
+                ["assets/minnote-mobile-license.js"] = "02717e9ba75efc8f99f2b4920b77a4b706d1fc966704130420aa40c31f6a79e5",
                 ["assets/minnote-mobile.css"] = "38d8fedd5767a7fcd7a0d3fabb77b639cff39a69d0ff71c5e80e31395ba8c965",
                 ["assets/minnote-motion-bridge.css"] = "7589308ea8aa260f7c813efe8cc7a147212a80f37a8a451d482f135cb7ada76f",
-                ["assets/minnote-motion-bridge.js"] = "6e893ed70ece6416dd920733f916fbd2469fd641221ec5e481b7a5b7a4479c82",
+                ["assets/minnote-motion-bridge.js"] = "669b7023d993cbc9c875be711f71be81c6a7480494d046f2b389c02913f05261",
                 ["assets/minnote-motion-fx.js"] = "458fd718c873b43968eb7aa473b657db3c305d8031a1d38fb08abe74023a84b5",
                 ["assets/minnote-noteboard-bridge.js"] = "204900e8e5dfae35cfccc2e9a9e4157683ccc9ec6d79f15075301047ddb94f81",
                 ["assets/minnote-persistence.css"] = "c8d31527246af769ed996fa5367a68ded51132d8499ea0ef958d68aa236a689a",
                 ["assets/minnote-persistence.js"] = "cf5a73aa0b65241a91d84e9e115fe68b9c5ce2d99bb2ac3d237ee4caae11c251",
                 ["assets/minnote-replay-exporter.js"] = "34f03f6c09965a1749d42f3a0fbd42af3b2088efbeb5c1973cf49370f2a138bd",
                 ["assets/minnote-stick-figure.js"] = "1344e888d23bbf2dfe1a4dac7bff520913d15ed6ce2d2c6f6769d9cc8963f7ba",
-                ["assets/minnote-tikz-exporter.js"] = "aa357b8fbbd6cf53b5b126bef82d53395dbcdad2d98ce1d1d42de309594b9b77",
+                ["assets/minnote-tikz-exporter.js"] = "d53aa9254f4dbdff54985cb13c1f140d31a7b80243a61b473e1315f738930494",
                 ["assets/minnote-v80-studios.css"] = "b868a20f719ed4b13c2d500c9c392c6c03467ccb9b0099cc42bb371c9fdbea2b",
+                ["assets/minnote-vault.js"] = "d617ff0fcefc1605544fcdb0d2b58665ff47b26522ae81667a2f95263fbd328c",
                 ["assets/minnote-video-embed.js"] = "22882d60261f8d4bc22daae0e1367d56bbc4fff3c4ccdb5a50baf59b63e5907a",
                 ["assets/minnote-video-encoder.js"] = "c23375ad9af722374d4015cdbfb8f307ba285fa35e1a9502f75a6983ce8e20da",
+                ["assets/minnote.vault.mnsec"] = "a1f6df98a5bf209c967967d39a2711fbd43b7b51d50f3d46cbf3212d8bb42b1b",
                 ["assets/noteboard/icons/favicon-snippet.html"] = "ab0d1e12236893f81325d30d150269a0829048ec49bc45cac02ab27169311122",
                 ["assets/noteboard/math/board-style.js"] = "4e96edf70e41f167c8b3b10b16ea05376402ddb520b4160271a4ddb9ea01fd51",
                 ["assets/noteboard/math/calc-science-ui.js"] = "e04a26382bbdc0d074bd1188ddd06ac7b59b24f83e383f0a6a4c16fc2c9bd005",
@@ -178,7 +181,7 @@ namespace MinNote.Services
                 ["geo-motion-replay.js"] = "413cebd1f308ea394526457573acc7e0228fdfe902826fa8201bd35f735efdb1",
                 ["geo-params-studio.css"] = "0aa9991d8f8153660f3c03d65a82c1847b34686a8f0464d071aeda2168fc0bfe",
                 ["geo-params-studio.js"] = "436aabe08e59767c182b9cea937009aaf342f5f95440769828fe4f77e1bcf3b1",
-                ["index.html"] = "745040563fe48e720136502aecb7f14bfb796cf8c832c285220c3eb92afd1ed5",
+                ["index.html"] = "dff7aea6d455a682bf7708df29cbe2b3694281a55ffbd4d259e0f878b46402ff",
                 ["katex.min.css"] = "4597f0d14fe81bdcf985a0a667e2cc16d4cae413f6f1f66b5bcd6f4f32bceb96",
                 ["katex.min.js"] = "e6bfe5deebd4c7ccd272055bab63bd3ab2c73b907b6e6a22d352740a81381fd4",
                 ["mathjax/tex-svg.js"] = "d4295dc33744836935c1399feece5159577b34c5c8ffb9f1c6324cd82e03a882",

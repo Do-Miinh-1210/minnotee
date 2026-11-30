@@ -67,6 +67,15 @@ public class LicenseInfo
     public string TrialGiftLabel { get; set; } = string.Empty;
 
     [System.Text.Json.Serialization.JsonIgnore]
+    public string GiftProofToken { get; set; } = string.Empty;
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime? OfflineLeaseExpiresUtc { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasKeyBundle { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
     public bool IsTrialTampered { get; set; }
 
     [System.Text.Json.Serialization.JsonIgnore]
@@ -78,12 +87,13 @@ public class LicenseInfo
     public bool IsActive => (string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(Status, "trial", StringComparison.OrdinalIgnoreCase)) && !IsExpired;
 
-    // SEC-21: bản quyền thường hết hạn theo cuối ngày Expiry (UTC); dùng thử 1 ngày / khóa tặng hết hạn chính xác theo mốc UTC
+    // SEC-21/22: bản quyền thường hết hạn theo cuối ngày Expiry (UTC); dùng thử / offline lease hết hạn chính xác theo mốc UTC
     public bool IsExpired =>
         IsTrialTampered
         || (TrialExpiresUtc is DateTime trialExp
             ? DateTime.UtcNow >= trialExp
-            : ParseExpiryUtc(Expiry) is DateTime exp && DateTime.UtcNow.Date > exp.Date);
+            : ParseExpiryUtc(Expiry) is DateTime exp && DateTime.UtcNow.Date > exp.Date)
+        || (OfflineLeaseExpiresUtc is DateTime leaseExp && DateTime.UtcNow >= leaseExp);
 
     public string FormatTrialRemaining()
     {
@@ -282,34 +292,59 @@ public class SupabaseLicenseService
         return _adminLicense;
     }
 
+    private LicenseInfo PublishLicense(LicenseInfo info, bool saveCache = false)
+    {
+        if (saveCache) SaveCache(info);
+        _currentLicense = info;
+        LicenseCapabilityService.Instance.SyncFromLicense(info, _machineId);
+        LicenseChanged?.Invoke(this, info);
+        return info;
+    }
+
     public LicenseInfo GetCurrentLicense()
     {
-        if (TryGetAdminMachineLicense() is { } admin) return _currentLicense = admin;
-        if (_currentLicense != null) return _currentLicense;
+        if (TryGetAdminMachineLicense() is { } admin)
+        {
+            _currentLicense = admin;
+            LicenseCapabilityService.Instance.SyncFromLicense(admin, _machineId);
+            return admin;
+        }
+        if (_currentLicense != null)
+        {
+            LicenseCapabilityService.Instance.SyncFromLicense(_currentLicense, _machineId);
+            return _currentLicense;
+        }
 
         var cached = LoadCache();
         if (cached != null && cached.IsServerSigned)
         {
-            return _currentLicense = cached;
+            _currentLicense = cached;
+            LicenseCapabilityService.Instance.SyncFromLicense(cached, _machineId);
+            return cached;
         }
 
-        // Nếu máy đã có gói dùng thử 1 ngày đang hoạt động từ lần chạy trước, mở khóa ngay không cần chờ mạng
+        // PA1: Chỉ mở khóa ngay từ cục bộ nếu là Khóa tặng dùng thử MNTRIAL-... đã ký ECDSA P-256 của Admin
         var (hwm, hwmCorrupted) = ReadHighWaterMarkUtc();
         var existingTrial = _localTrialService.EvaluateOrStart(_machineId, allowStartNew: false, serverUtc: null, clockHwmUtc: hwm, clockHwmCorrupted: hwmCorrupted);
-        if (existingTrial.Exists && existingTrial.IsActive)
+        if (existingTrial.Exists && existingTrial.IsActive && existingTrial.IsGiftTrial && !string.IsNullOrWhiteSpace(existingTrial.GiftProofToken))
         {
-            return _currentLicense = LocalTrialService.BuildTrialLicense(_machineId, existingTrial);
+            var giftLic = LocalTrialService.BuildTrialLicense(_machineId, existingTrial);
+            _currentLicense = giftLic;
+            LicenseCapabilityService.Instance.SyncFromLicense(giftLic, _machineId);
+            return giftLic;
         }
 
         _currentLicense = cached ?? CreateDefaultFallback(_machineId);
+        LicenseCapabilityService.Instance.SyncFromLicense(_currentLicense, _machineId);
         return _currentLicense;
     }
 
-    /// <summary>Kích hoạt Khóa tặng dùng thử (MNTRIAL-...) do Admin xuất (ký số ECDSA P-256).</summary>
+    /// <summary>Kích hoạt Khóa tặng dùng thử (MNTRIAL-...) do Admin xuất (ký số ECDSA P-256 + key_bundle).</summary>
     public (bool Success, string Message, LicenseInfo License) RedeemGiftTrialKey(string rawToken)
     {
         if (TryGetAdminMachineLicense() is { } admin)
         {
+            LicenseCapabilityService.Instance.SyncFromLicense(admin, _machineId);
             return (true, "Máy Quản trị viên đã có bản quyền ULTRA vĩnh viễn.", admin);
         }
 
@@ -324,18 +359,22 @@ public class SupabaseLicenseService
         if (ok && st.Exists)
         {
             var updated = LocalTrialService.BuildTrialLicense(_machineId, st);
-            _currentLicense = updated;
-            LicenseChanged?.Invoke(this, updated);
+            PublishLicense(updated, saveCache: false);
             return (true, msg, updated);
         }
 
         return (false, msg, GetCurrentLicense());
     }
 
-    /// <summary>Cập nhật nhanh trạng thái dùng thử 1 ngày / khóa tặng (kiểm tra hết hạn & chống lùi giờ) mà không cần gọi mạng.</summary>
+    /// <summary>Cập nhật nhanh trạng thái dùng thử / khóa tặng / Offline Lease mà không cần gọi mạng.</summary>
     public LicenseInfo RefreshLocalTrialState()
     {
-        if (TryGetAdminMachineLicense() is { } admin) return _currentLicense = admin;
+        if (TryGetAdminMachineLicense() is { } admin)
+        {
+            _currentLicense = admin;
+            LicenseCapabilityService.Instance.SyncFromLicense(admin, _machineId);
+            return admin;
+        }
         if (_currentLicense is { IsLocalTrial: true })
         {
             var (hwm, hwmCorrupted) = ReadHighWaterMarkUtc();
@@ -344,6 +383,7 @@ public class SupabaseLicenseService
             {
                 var updated = LocalTrialService.BuildTrialLicense(_machineId, st);
                 _currentLicense = updated;
+                LicenseCapabilityService.Instance.SyncFromLicense(updated, _machineId);
                 return updated;
             }
         }
@@ -354,9 +394,7 @@ public class SupabaseLicenseService
     {
         if (TryGetAdminMachineLicense() is { } admin)
         {
-            _currentLicense = admin;
-            LicenseChanged?.Invoke(this, admin);
-            return admin;
+            return PublishLicense(admin, saveCache: false);
         }
 
         string mid = _machineId;
@@ -368,6 +406,7 @@ public class SupabaseLicenseService
             {
                 cached.FromCache = true;
                 _currentLicense = cached;
+                LicenseCapabilityService.Instance.SyncFromLicense(cached, mid);
                 // Đồng bộ ngầm với Supabase Cloud ngay khi có mạng không làm chậm khởi động app
                 _ = Task.Run(async () =>
                 {
@@ -377,8 +416,7 @@ public class SupabaseLicenseService
             }
         }
 
-        // SEC-18 pha D: chỉ đọc qua RPC get_license và CHỈ tin license có chữ ký hợp lệ của admin.
-        // Không còn đọc/ghi bảng licenses trực tiếp (anon sẽ bị thu hồi quyền).
+        // SEC-18 + SEC-22 (PA1): Chỉ đọc qua RPC get_license và CHỈ tin license/trial có chữ ký ECDSA P-256 hợp lệ của Admin/Supabase.
         var rpc = await _licenseRpc.GetLicenseAsync(mid, ct);
         if (rpc.Reachable)
         {
@@ -387,61 +425,100 @@ public class SupabaseLicenseService
 
             if (!rpc.Found)
             {
-                // Máy mới cài đặt chưa đăng ký trên Cloud → tự động cấp (hoặc tiếp tục kiểm tra) gói dùng thử 1 ngày
+                // 1. Nếu máy đang dùng Khóa tặng MNTRIAL-... còn hạn từ Admin, giữ nguyên hiệu lực
                 var (hwm, hwmCorrupted) = ReadHighWaterMarkUtc();
-                var trialState = _localTrialService.EvaluateOrStart(mid, allowStartNew: true, serverUtc: rpc.ServerUtc, clockHwmUtc: hwm, clockHwmCorrupted: hwmCorrupted);
-                if (trialState.Exists)
+                var existingGift = _localTrialService.EvaluateOrStart(mid, allowStartNew: false, serverUtc: rpc.ServerUtc, clockHwmUtc: hwm, clockHwmCorrupted: hwmCorrupted);
+                if (existingGift.Exists && existingGift.IsGiftTrial && existingGift.IsActive && !string.IsNullOrWhiteSpace(existingGift.GiftProofToken))
                 {
-                    var trialInfo = LocalTrialService.BuildTrialLicense(mid, trialState);
-                    _currentLicense = trialInfo;
-                    LicenseChanged?.Invoke(this, trialInfo);
-                    return trialInfo;
+                    return PublishLicense(LocalTrialService.BuildTrialLicense(mid, existingGift), saveCache: false);
                 }
-                return Commit(CreateUnregistered(mid));
+
+                // 2. PA1: Gọi Supabase Edge Function `claim-trial` (cấp 1 lần/MachineId, ký ECDSA + key_bundle)
+                var claim = await _licenseRpc.ClaimTrialAsync(mid, GitHubUpdateService.Instance.CurrentVersion, ct);
+                if (claim.Reachable && claim.Ok && !string.IsNullOrEmpty(claim.SignedPayload) && !string.IsNullOrEmpty(claim.Signature))
+                {
+                    var signedTrial = BuildFromSigned(claim.SignedPayload, claim.Signature, string.Empty, mid);
+                    if (signedTrial != null)
+                    {
+                        return Commit(signedTrial);
+                    }
+                }
+                if (claim.Reachable && string.Equals(claim.Status, "trial_expired", StringComparison.OrdinalIgnoreCase))
+                {
+                    var expired = CreateTrialExpired(mid, string.IsNullOrWhiteSpace(claim.Message)
+                        ? "Gói dùng thử 1 ngày trên máy chủ Supabase cho máy này đã kết thúc. Nhập Khóa tặng MNTRIAL-... hoặc gửi Mã máy cho Quản trị viên để kích hoạt."
+                        : claim.Message);
+                    return PublishLicense(expired, saveCache: false);
+                }
+
+                // Fail-closed theo PA1: không tự cấp bản dùng thử cục bộ khi chưa có xác thực từ Supabase/Admin
+                var needVerify = CreateUnregistered(mid);
+                needVerify.Message = claim.StatusCode == 404
+                    ? "Máy chưa đăng ký bản quyền. Vui lòng gửi Mã máy cho Quản trị viên (hoặc nhập Khóa tặng MNTRIAL-... từ Admin)."
+                    : "Chưa nhận được xác nhận dùng thử từ máy chủ Supabase. Vui lòng gửi Mã máy hoặc nhập Khóa tặng MNTRIAL-... từ Quản trị viên.";
+                return PublishLicense(needVerify, saveCache: false);
             }
 
             using var rowDoc = JsonDocument.Parse(rpc.RowJson);
             string adminApiKey = Prop(rowDoc.RootElement, "admin_api_key");
             var info = BuildFromSigned(rpc.SignedPayload, rpc.Signature, adminApiKey, mid) ?? CreateUnsigned(mid, rpc.Signature);
+
+            // SEC-22: Nếu bản quyền hợp lệ nhưng được ký trước khi có key_bundle (kb) hoặc Lease sắp hết hạn → tự xin nâng cấp Lease từ Edge Function
+            if (info.IsServerSigned && info.IsActive && !info.HasKeyBundle)
+            {
+                var lease = await _licenseRpc.RefreshCapabilityLeaseAsync(mid, ct);
+                if (lease.Reachable && lease.Ok && !string.IsNullOrEmpty(lease.SignedPayload) && !string.IsNullOrEmpty(lease.Signature))
+                {
+                    var upgraded = BuildFromSigned(lease.SignedPayload, lease.Signature, adminApiKey, mid);
+                    if (upgraded != null && upgraded.HasKeyBundle)
+                    {
+                        info = upgraded;
+                    }
+                }
+            }
+
             _ = _licenseRpc.TouchAsync(mid);
             return Commit(info);
         }
 
-        // Offline/lỗi mạng: ưu tiên cache đã ký admin hoặc trạng thái chưa ký từ server; chỉ máy mới chưa đăng ký mới được dùng thử 1 ngày
+        // Offline/lỗi mạng: CHỈ tin cache đã ký ECDSA (trong hạn Offline Lease) hoặc Khóa tặng MNTRIAL-... đã ký ECDSA
         var cachedOffline = LoadCache();
         if (cachedOffline != null && (cachedOffline.IsServerSigned || string.Equals(cachedOffline.Status, "unsigned", StringComparison.OrdinalIgnoreCase)))
         {
             cachedOffline.Offline = true;
-            _currentLicense = cachedOffline;
-            LicenseChanged?.Invoke(this, cachedOffline);
-            return cachedOffline;
+            return PublishLicense(cachedOffline, saveCache: false);
         }
 
         var (offHwm, offHwmCorrupted) = ReadHighWaterMarkUtc();
-        var offlineTrial = _localTrialService.EvaluateOrStart(mid, allowStartNew: true, serverUtc: null, clockHwmUtc: offHwm, clockHwmCorrupted: offHwmCorrupted);
-        if (offlineTrial.Exists)
+        var offlineGift = _localTrialService.EvaluateOrStart(mid, allowStartNew: false, serverUtc: null, clockHwmUtc: offHwm, clockHwmCorrupted: offHwmCorrupted);
+        if (offlineGift.Exists && offlineGift.IsGiftTrial && !string.IsNullOrWhiteSpace(offlineGift.GiftProofToken))
         {
-            var trialInfo = LocalTrialService.BuildTrialLicense(mid, offlineTrial);
-            trialInfo.Offline = true;
-            _currentLicense = trialInfo;
-            LicenseChanged?.Invoke(this, trialInfo);
-            return trialInfo;
+            var giftInfo = LocalTrialService.BuildTrialLicense(mid, offlineGift);
+            giftInfo.Offline = true;
+            return PublishLicense(giftInfo, saveCache: false);
         }
 
+        // PA1 Fail-closed khi offline lần đầu: không tự phát dùng thử nếu chưa từng được Supabase xác thực
         var fallback = cachedOffline ?? CreateDefaultFallback(mid);
         fallback.Offline = true;
-        _currentLicense = fallback;
-        LicenseChanged?.Invoke(this, fallback);
-        return fallback;
+        fallback.Message = "Cần kết nối mạng lần đầu để máy chủ Supabase xác thực & cấp gói dùng thử 1 ngày (hoặc nhập Khóa tặng dùng thử MNTRIAL-... từ Quản trị viên).";
+        return PublishLicense(fallback, saveCache: false);
     }
 
-    private LicenseInfo Commit(LicenseInfo info)
+    private LicenseInfo Commit(LicenseInfo info) => PublishLicense(info, saveCache: true);
+
+    private static LicenseInfo CreateTrialExpired(string mid, string message) => new()
     {
-        SaveCache(info);
-        _currentLicense = info;
-        LicenseChanged?.Invoke(this, info);
-        return info;
-    }
+        Ok = false,
+        MachineId = mid,
+        Status = "expired",
+        Tier = "TRIAL",
+        Name = "Hết hạn dùng thử",
+        Expiry = "Đã hết hạn",
+        Message = message,
+        FromCache = false,
+        Offline = false
+    };
 
     private static LicenseInfo CreateUnregistered(string mid) => new()
     {
@@ -547,7 +624,7 @@ public class SupabaseLicenseService
     }
 
     /// <summary>
-    /// Dựng license từ payload đã ký trên máy admin; null nếu chữ ký sai, payload hỏng hoặc của máy khác.
+    /// Dựng license từ payload đã ký trên máy admin / Supabase Edge; null nếu chữ ký sai, payload hỏng hoặc của máy khác.
     /// </summary>
     public static LicenseInfo? BuildFromSigned(string payloadB64, string signature, string adminApiKey, string mid)
     {
@@ -562,6 +639,36 @@ public class SupabaseLicenseService
             info.AdminApiKey = adminApiKey ?? string.Empty;
             info.ServerPayload = payloadB64;
             info.ServerSignature = signature;
+
+            string trialExpStr = Prop(row, "trial_expires_utc");
+            if (!string.IsNullOrWhiteSpace(trialExpStr) &&
+                DateTime.TryParse(trialExpStr, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime trialExpUtc))
+            {
+                info.TrialExpiresUtc = trialExpUtc;
+                info.Expiry = $"Đến {trialExpUtc.ToLocalTime():HH:mm dd/MM/yyyy}";
+            }
+
+            string leaseExpStr = Prop(row, "lease_exp");
+            if (!string.IsNullOrWhiteSpace(leaseExpStr) &&
+                DateTime.TryParse(leaseExpStr, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTime leaseExpUtc))
+            {
+                info.OfflineLeaseExpiresUtc = leaseExpUtc;
+            }
+
+            info.HasKeyBundle = row.TryGetProperty("kb", out var kbEl) &&
+                                kbEl.ValueKind == JsonValueKind.Object &&
+                                kbEl.EnumerateObject().Any();
+
+            if (info.IsExpired)
+            {
+                info.Ok = false;
+                if (info.OfflineLeaseExpiresUtc.HasValue && DateTime.UtcNow >= info.OfflineLeaseExpiresUtc.Value)
+                {
+                    info.Message = "Phiên bản quyền ngoại tuyến (Offline Lease) đã hết hạn. Vui lòng kết nối mạng để gia hạn tự động với máy chủ Supabase.";
+                }
+            }
             return info;
         }
         catch (JsonException)

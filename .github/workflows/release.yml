@@ -130,7 +130,7 @@ jobs:
         with:
           node-version: '20'
 
-      - name: Kiểm tra tuân thủ bản quyền Đỗ Miinh Math
+      - name: Kiểm tra tuân thủ bản quyền Đỗ Miinh Math & Kho bảo mật Vault
         if: steps.check.outputs.should_release == 'true'
         shell: pwsh
         run: |
@@ -138,13 +138,19 @@ jobs:
           node --version
           node scripts/stamp_copyright.js --check
           if ($LASTEXITCODE -ne 0) { throw "stamp_copyright.js --check lỗi $LASTEXITCODE" }
+          node scripts/build_vault.js --verify
+          if ($LASTEXITCODE -ne 0) { throw "build_vault.js --verify lỗi $LASTEXITCODE" }
 
-      - name: Tạo manifest toàn vẹn tài nguyên Whiteboard
+      - name: Đóng gói container mã hóa minnote.mnpak & tạo manifest toàn vẹn
         if: steps.check.outputs.should_release == 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           node --version
+          node scripts/build_secure_pak.js
+          if ($LASTEXITCODE -ne 0) { throw "build_secure_pak.js lỗi $LASTEXITCODE" }
+          node scripts/build_secure_pak.js --verify
+          if ($LASTEXITCODE -ne 0) { throw "build_secure_pak.js --verify lỗi $LASTEXITCODE" }
           node scripts/generate_asset_manifest.js
           if ($LASTEXITCODE -ne 0) { throw "generate_asset_manifest.js lỗi $LASTEXITCODE" }
           if (-not (Test-Path 'Services/AssetManifest.Generated.cs')) {
@@ -260,8 +266,15 @@ jobs:
           if ($p.ExitCode -ne 0) { Get-Content install.log -Tail 40; throw "Cài đặt lỗi $($p.ExitCode)" }
           $app = Join-Path $env:ProgramFiles 'MinNote'
           $exe = Join-Path $app 'MinNote.exe'
-          foreach ($f in @($exe, "$app\Resources\Whiteboard\index.html", "$app\Resources\Whiteboard\assets\ui-v2\minnote-ui-v2.css", "$app\Resources\Whiteboard\assets\ui-v2\icons-v2.js")) {
+          foreach ($f in @($exe, "$app\Resources\minnote.mnpak")) {
             if (-not (Test-Path $f)) { throw "Thiếu sau khi cài: $f" }
+          }
+          $pakSize = (Get-Item "$app\Resources\minnote.mnpak").Length
+          Write-Host "Installed minnote.mnpak size=$pakSize bytes"
+          if ($pakSize -lt 5000000) { throw "minnote.mnpak nhỏ bất thường ($pakSize bytes)" }
+          $looseWeb = @(Get-ChildItem -Path "$app\Resources\Whiteboard" -Include *.js,*.html,*.css -Recurse -File -ErrorAction SilentlyContinue)
+          if ($looseWeb.Count -gt 0) {
+            throw "Phát hiện $($looseWeb.Count) tệp Whiteboard rời trong bản cài Release: $($looseWeb[0].FullName)"
           }
           $fv = (Get-Item $exe).VersionInfo.FileVersion
           Write-Host "Installed MinNote.exe FileVersion=$fv"
@@ -271,6 +284,24 @@ jobs:
           if ($run.HasExited) { throw "MinNote.exe tắt ngay sau khi mở (exit code $($run.ExitCode))" }
           Write-Host "MinNote.exe vẫn chạy sau 20 giây"
           Stop-Process -Id $run.Id -Force
+          $appLog = Join-Path $env:LOCALAPPDATA 'MinNote\logs\minnote.log'
+          if (Test-Path $appLog) {
+            $logText = Get-Content $appLog -Raw
+            Write-Host '--- minnote.log (tail 40) ---'
+            Get-Content $appLog -Tail 40
+            if ($logText -notmatch '\[MNPAK1\] Loaded encrypted Whiteboard pack into RAM') {
+              throw 'Smoke test thất bại: minnote.log không thấy dấu nạp minnote.mnpak vào RAM!'
+            }
+            if ($logText -notmatch '\[MNPAK1\] Served index\.html from RAM') {
+              throw 'Smoke test thất bại: WebView2 không nạp được index.html từ minnote.mnpak trong RAM!'
+            }
+            if ($logText -notmatch 'NavigationCompleted: isSuccess=True') {
+              throw 'Smoke test thất bại: NavigationCompleted không đạt isSuccess=True!'
+            }
+            Write-Host 'Verified: minnote.mnpak loaded and served index.html from RAM with NavigationCompleted isSuccess=True!'
+          } else {
+            throw "Không tìm thấy tệp nhật ký khởi động $appLog"
+          }
 
       - name: Tạo tag & phát hành GitHub Release
         if: steps.check.outputs.should_release == 'true'
@@ -345,9 +376,12 @@ jobs:
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
           python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
 
-      - name: Kiểm tra tuân thủ bản quyền Đỗ Miinh Math
+      - name: Kiểm tra tuân thủ bản quyền Đỗ Miinh Math & Kho bảo mật Vault
         shell: bash
-        run: node scripts/stamp_copyright.js --check
+        run: |
+          set -euo pipefail
+          node scripts/stamp_copyright.js --check
+          node scripts/build_vault.js --verify
 
       - name: Chuẩn bị dự án Capacitor Android
         shell: bash

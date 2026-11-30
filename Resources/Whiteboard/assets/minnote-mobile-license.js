@@ -499,13 +499,18 @@
       const tier = String(row.tier || 'basic').toUpperCase();
       const expiry = String(row.expiry || '').trim() || 'Vĩnh viễn';
       const name = String(row.name || 'Khách hàng').trim();
-      const expMs = parseExpiryDateUtcMs(expiry);
-      const expired = expMs !== null && nowMs > expMs;
+      const trialExpIso = String(row.trial_expires_utc || '').trim();
+      const leaseExpIso = String(row.lease_exp || '').trim();
+      const signedAtIso = String(row.signed_at || '').trim();
+      const trialExpMs = trialExpIso ? Date.parse(trialExpIso) : null;
+      const leaseExpMs = leaseExpIso ? Date.parse(leaseExpIso) : null;
+      const expMs = (trialExpMs !== null && Number.isFinite(trialExpMs)) ? trialExpMs : parseExpiryDateUtcMs(expiry);
+      const expired = (expMs !== null && nowMs >= expMs) || (leaseExpMs !== null && Number.isFinite(leaseExpMs) && nowMs >= leaseExpMs);
       const isOnlineActive = (status === 'active' || status === 'trial') && !expired;
 
       let features = Array.isArray(row.features) ? row.features.map(function (f) { return String(f).toLowerCase(); }) : [];
       const hasWhiteboard =
-        tier === 'ULTRA' || tier === 'VIP' || tier === 'PREMIUM' || tier === 'MINNOTE' ||
+        tier === 'ULTRA' || tier === 'VIP' || tier === 'PREMIUM' || tier === 'MINNOTE' || tier === 'TRIAL' ||
         features.includes('whiteboard') || features.includes('minnote') || features.includes('all');
 
       return {
@@ -516,7 +521,11 @@
         status: status,
         tier: tier,
         name: name,
-        expiry: expiry,
+        expiry: trialExpMs ? ('Đến ' + formatLocalDateTime(trialExpMs)) : expiry,
+        expiresUtc: trialExpIso || leaseExpIso || null,
+        signedAt: signedAtIso,
+        features: features,
+        kb: (row.kb && typeof row.kb === 'object') ? row.kb : null,
         signedPayload: signedPayloadB64,
         signature: signatureB64
       };
@@ -594,6 +603,105 @@
     } catch (_) {
       clearTimeout(timer);
       return { reachable: false };
+    }
+  }
+
+  async function callSupabaseEdge(functionName, bodyObj) {
+    const baseUrl = deobfuscate(OBF_URL).replace(/\/+$/, '');
+    const anonKey = deobfuscate(OBF_KEY);
+    const controller = new AbortController();
+    const timer = setTimeout(function () { controller.abort(); }, 7000);
+    try {
+      const resp = await fetch(baseUrl + '/functions/v1/' + functionName, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'apikey': anonKey,
+          'Authorization': 'Bearer ' + anonKey
+        },
+        body: JSON.stringify(bodyObj || {}),
+        signal: controller.signal
+      });
+      clearTimeout(timer);
+      const dateHeader = resp.headers.get('date');
+      const serverMs = dateHeader ? Date.parse(dateHeader) : null;
+      const data = await resp.json().catch(function () { return {}; });
+      return {
+        reachable: true,
+        ok: resp.ok && !!data.ok,
+        statusCode: resp.status,
+        status: String(data.status || ''),
+        signedPayload: String(data.signed_payload || ''),
+        signature: String(data.signature || ''),
+        message: String(data.message || data.error || ''),
+        serverMs: Number.isFinite(serverMs) ? serverMs : null
+      };
+    } catch (_) {
+      clearTimeout(timer);
+      return { reachable: false, ok: false, statusCode: 0, status: 'unreachable', signedPayload: '', signature: '', message: '', serverMs: null };
+    }
+  }
+
+  async function syncVaultCapabilityFromCloud(cloudLic, mid) {
+    if (!window.MinNoteVault) return;
+    if (!cloudLic || !cloudLic.isActive) {
+      if (typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+        window.MinNoteVault.clearCapabilitySession();
+      }
+      return;
+    }
+    let featureKeys = {};
+    if (cloudLic.kb && typeof window.MinNoteVault.unwrapKeyBundle === 'function') {
+      featureKeys = await window.MinNoteVault.unwrapKeyBundle(cloudLic.kb, mid, cloudLic.signedAt || '');
+    }
+    const feats = Array.isArray(cloudLic.features) && cloudLic.features.length
+      ? cloudLic.features.slice()
+      : ['whiteboard', 'tikz', 'mindmap', 'bank'];
+    if (cloudLic.tier === 'ULTRA' || cloudLic.tier === 'VIP' || cloudLic.tier === 'PREMIUM' || cloudLic.tier === 'TRIAL') {
+      feats.push('all', 'whiteboard', 'tikz', 'mindmap', 'bank');
+    }
+    if (typeof window.MinNoteVault.setCapabilitySession === 'function') {
+      window.MinNoteVault.setCapabilitySession({
+        active: true,
+        locked: false,
+        source: cloudLic.status === 'trial' ? 'supabase_trial' : 'supabase_signed',
+        features: feats,
+        featureKeys: featureKeys,
+        expiresUtc: cloudLic.expiresUtc || null
+      });
+    }
+  }
+
+  async function syncVaultCapabilityFromGift(giftToken, mid, expiresMs) {
+    if (!window.MinNoteVault) return;
+    if (!giftToken) {
+      if (typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+        window.MinNoteVault.clearCapabilitySession();
+      }
+      return;
+    }
+    const verified = await verifyGiftTrialToken(giftToken, mid, getNowMs(), false);
+    if (!verified || !verified.ok || !verified.payload) {
+      if (typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+        window.MinNoteVault.clearCapabilitySession();
+      }
+      return;
+    }
+    const p = verified.payload;
+    const bindId = (!p.mid || p.mid === '*') ? String(p.id || '') : mid;
+    let featureKeys = {};
+    if (p.kb && typeof window.MinNoteVault.unwrapKeyBundle === 'function') {
+      featureKeys = await window.MinNoteVault.unwrapKeyBundle(p.kb, bindId, p.issued_at || '');
+    }
+    if (typeof window.MinNoteVault.setCapabilitySession === 'function') {
+      window.MinNoteVault.setCapabilitySession({
+        active: true,
+        locked: false,
+        source: 'admin_gift_trial',
+        features: Array.isArray(p.features) && p.features.length ? p.features : ['whiteboard', 'tikz', 'mindmap', 'bank'],
+        featureKeys: featureKeys,
+        expiresUtc: expiresMs ? new Date(expiresMs).toISOString() : null
+      });
     }
   }
 
@@ -709,6 +817,7 @@
         isTampered: tampered,
         isGift: !!latestGift,
         giftLabel: updated.giftLabel,
+        giftProofToken: updated.giftProofToken || '',
         startedMs: earliestStart,
         expiresMs: expiresMs,
         effectiveNowMs: effectiveNowMs
@@ -1078,31 +1187,46 @@
     let cloudLic = await loadCachedCloudLicense(mid, nowMs);
 
     // 2. Sync online with Supabase when forced or every 10 minutes
+    let cloudReachable = false;
+    let cloudFound = false;
     const shouldSyncCloud = !!forceOnline || (!cloudLic && nowMs - lastCloudSyncMs > CLOUD_SYNC_INTERVAL_MS) || (nowMs - lastCloudSyncMs > CLOUD_SYNC_INTERVAL_MS);
     if (shouldSyncCloud) {
       lastCloudSyncMs = nowMs;
       const rpc = await fetchCloudLicense(mid);
       if (rpc.reachable) {
+        cloudReachable = true;
+        cloudFound = !!rpc.found;
         serverMs = rpc.serverMs;
         if (rpc.found && rpc.signedPayload && rpc.signature) {
-          const verified = await verifySignedCloudLicense(rpc.signedPayload, rpc.signature, mid, serverMs || nowMs);
+          let verified = await verifySignedCloudLicense(rpc.signedPayload, rpc.signature, mid, serverMs || nowMs);
+          if (verified && verified.isActive && !verified.kb) {
+            const lease = await callSupabaseEdge('refresh-capability-lease', { machine_id: mid });
+            if (lease.reachable && lease.ok && lease.signedPayload && lease.signature) {
+              const upgraded = await verifySignedCloudLicense(lease.signedPayload, lease.signature, mid, lease.serverMs || serverMs || nowMs);
+              if (upgraded && upgraded.kb) {
+                verified = upgraded;
+                await saveCachedCloudLicense(lease.signedPayload, lease.signature, lease.serverMs || serverMs || nowMs);
+              }
+            }
+          }
           if (verified) {
             cloudLic = verified;
-            await saveCachedCloudLicense(rpc.signedPayload, rpc.signature, serverMs || nowMs);
+            await saveCachedCloudLicense(verified.signedPayload, verified.signature, serverMs || nowMs);
           }
         }
       }
     }
 
     if (cloudLic && cloudLic.isCloudSigned) {
+      await syncVaultCapabilityFromCloud(cloudLic, mid);
       if (cloudLic.isActive) {
         currentState = {
           ready: true,
           allowed: true,
           locked: false,
           machineId: mid,
-          mode: 'cloud',
-          title: 'Đã kích hoạt',
+          mode: cloudLic.status === 'trial' ? 'trial' : 'cloud',
+          title: cloudLic.status === 'trial' ? 'Dùng thử 1 ngày (Supabase)' : 'Đã kích hoạt',
           reason: 'Chủ sở hữu: ' + cloudLic.name + ' • Gói: ' + cloudLic.tier + ' • Hạn dùng: ' + cloudLic.expiry,
           badgeText: cloudLic.tier,
           expiryText: cloudLic.expiry
@@ -1110,7 +1234,7 @@
         applyStateToDom();
         return currentState;
       }
-      // Paid license explicitly revoked or expired on Cloud -> HARD LOCK
+      // Paid/trial license explicitly revoked or expired on Cloud -> HARD LOCK
       currentState = {
         ready: true,
         allowed: false,
@@ -1128,45 +1252,86 @@
       return currentState;
     }
 
-    // 3. Evaluate local 1-day trial / Admin gift trial
-    const trial = await evaluateTrial(mid, true, serverMs);
-    const expDisplay = 'Đến ' + formatLocalDateTime(trial.expiresMs);
-
-    if (trial.isActive) {
+    // 3. Kiểm tra Khóa tặng dùng thử MNTRIAL-... đã ký ECDSA P-256 từ Admin (nếu có)
+    const trial = await evaluateTrial(mid, false, serverMs);
+    if (trial.exists && trial.isGift && trial.isActive && trial.giftProofToken) {
+      await syncVaultCapabilityFromGift(trial.giftProofToken, mid, trial.expiresMs);
+      const expDisplay = 'Đến ' + formatLocalDateTime(trial.expiresMs);
       const rem = formatRemaining(trial.expiresMs, trial.effectiveNowMs);
-      const kindLabel = trial.isGift && trial.giftLabel ? trial.giftLabel : 'Dùng thử 1 ngày';
+      const kindLabel = trial.giftLabel || 'Khóa tặng dùng thử';
       currentState = {
         ready: true,
         allowed: true,
         locked: false,
         machineId: mid,
-        mode: trial.isGift ? 'gift' : 'trial',
+        mode: 'gift',
         title: kindLabel,
         reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
-        badgeText: (trial.isGift ? 'Tặng: ' : 'Dùng thử: ') + rem,
+        badgeText: 'Tặng: ' + rem,
         expiryText: expDisplay
       };
-      if (trial.justStarted && window.__minnoteMobilePlatform && typeof window.__minnoteMobilePlatform.notifyToast === 'function') {
-        window.__minnoteMobilePlatform.notifyToast('Chào mừng đến với MinNote! Thiết bị mới được tặng 1 ngày dùng thử miễn phí.');
+      applyStateToDom();
+      return currentState;
+    }
+
+    // 4. PA1: Gọi Supabase Edge Function `claim-trial` (cấp 1 lần/thiết bị + key_bundle ký ECDSA P-256)
+    if (cloudReachable && !cloudFound) {
+      const claim = await callSupabaseEdge('claim-trial', { machine_id: mid, app_version: 'mobile' });
+      if (claim.reachable && claim.ok && claim.signedPayload && claim.signature) {
+        const signedTrial = await verifySignedCloudLicense(claim.signedPayload, claim.signature, mid, claim.serverMs || serverMs || nowMs);
+        if (signedTrial && signedTrial.isActive) {
+          await saveCachedCloudLicense(claim.signedPayload, claim.signature, claim.serverMs || serverMs || nowMs);
+          await syncVaultCapabilityFromCloud(signedTrial, mid);
+          currentState = {
+            ready: true,
+            allowed: true,
+            locked: false,
+            machineId: mid,
+            mode: 'trial',
+            title: 'Dùng thử 1 ngày (Supabase)',
+            reason: 'Đã xác thực máy chủ Supabase • Hạn dùng: ' + signedTrial.expiry,
+            badgeText: 'Dùng thử 1 ngày',
+            expiryText: signedTrial.expiry
+          };
+          applyStateToDom();
+          return currentState;
+        }
       }
-    } else {
-      const kindLabel = trial.isGift && trial.giftLabel ? trial.giftLabel : 'dùng thử 1 ngày';
+      if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+        window.MinNoteVault.clearCapabilitySession();
+      }
       currentState = {
         ready: true,
         allowed: false,
         locked: true,
         machineId: mid,
         mode: 'locked',
-        title: trial.isTampered
-          ? 'Phát hiện đồng hồ hệ thống không hợp lệ'
-          : (trial.isGift ? 'Đã hết hạn khóa dùng thử' : 'Đã hết hạn dùng thử 1 ngày'),
-        reason: trial.isTampered
-          ? 'Phát hiện đồng hồ thiết bị bị chỉnh lùi hoặc dữ liệu dùng thử bị chỉnh sửa. Vui lòng đồng bộ lại ngày giờ chuẩn và liên hệ Admin để kích hoạt.'
-          : 'Thời gian ' + kindLabel + ' trên thiết bị này đã kết thúc (' + expDisplay + '). Nhập khóa tặng từ Admin bên dưới hoặc gửi Mã thiết bị để kích hoạt bản quyền.',
-        badgeText: 'Hết hạn',
-        expiryText: expDisplay
+        title: claim.status === 'trial_expired' ? 'Đã hết hạn dùng thử 1 ngày' : 'Chưa xác thực bản quyền',
+        reason: claim.message || 'Thiết bị chưa được máy chủ Supabase cấp quyền. Vui lòng nhập Khóa tặng MNTRIAL-... hoặc gửi Mã thiết bị cho Quản trị viên.',
+        badgeText: 'Đã khóa',
+        expiryText: 'Chưa kích hoạt'
       };
+      applyStateToDom();
+      return currentState;
     }
+
+    // PA1 Fail-closed khi offline lần đầu (không tự phát bản dùng thử nếu chưa có xác nhận Supabase/Admin)
+    if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+      window.MinNoteVault.clearCapabilitySession();
+    }
+    currentState = {
+      ready: true,
+      allowed: false,
+      locked: true,
+      machineId: mid,
+      mode: 'locked',
+      title: trial.isTampered ? 'Phát hiện đồng hồ hệ thống không hợp lệ' : 'Cần xác thực bản quyền',
+      reason: trial.isTampered
+        ? 'Phát hiện đồng hồ thiết bị bị chỉnh lùi hoặc dữ liệu dùng thử bị chỉnh sửa. Vui lòng đồng bộ lại ngày giờ chuẩn và liên hệ Admin để kích hoạt.'
+        : 'Cần kết nối mạng lần đầu để máy chủ Supabase xác thực & cấp gói dùng thử 1 ngày (hoặc nhập Khóa tặng dùng thử MNTRIAL-... từ Quản trị viên).',
+      badgeText: 'Đã khóa',
+      expiryText: 'Chưa kích hoạt'
+    };
 
     applyStateToDom();
     return currentState;

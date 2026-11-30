@@ -15,7 +15,7 @@
 ; =============================================================================
 ; Inno Setup Script — MinNote Digital Whiteboard (.NET 10 WPF + Whiteboard Canvas)
 #define MyAppName "MinNote"
-#define MyAppVersion "0.0.9.41"
+#define MyAppVersion "0.1.0.0"
 #define MyAppPublisher "Do Minh Math"
 #define MyAppURL "https://github.com/Do-Miinh-1210/minnotee"
 #define MyAppExeName "MinNote.exe"
@@ -63,6 +63,10 @@ vietnamese.FinishedLabel=Cài đặt MinNote v{#MyAppVersion} vào ổ C thành 
 [Tasks]
 Name: "cleanold"; Description: "Tự động gỡ bỏ phiên bản cũ trước khi cài đặt mới"; GroupDescription: "Nâng cấp hệ thống:"
 Name: "desktopicon"; Description: "Tạo biểu tượng MinNote trên Màn hình chính (Desktop)"; GroupDescription: "Biểu tượng lối tắt:"
+
+[InstallDelete]
+; Dọn sạch thư mục Whiteboard rời từ các bản v0.0.9.x cũ khi nâng cấp lên container mã hóa minnote.mnpak
+Type: filesandordirs; Name: "{app}\Resources\Whiteboard"
 
 [Files]
 Source: "publish_selfcontained\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs restartreplace

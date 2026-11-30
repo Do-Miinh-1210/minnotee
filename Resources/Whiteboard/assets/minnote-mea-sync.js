@@ -284,11 +284,26 @@
 
   function saveBrowserConfig(cfg) {
     try {
-      localStorage.setItem(BROWSER_CFG_KEY, JSON.stringify(cfg));
-      const gem = cfg.keysByProvider && cfg.keysByProvider['Google Gemini'];
+      const safeCfg = Object.assign({}, cfg || {});
+      localStorage.setItem(BROWSER_CFG_KEY, JSON.stringify(safeCfg));
+      const gem = safeCfg.keysByProvider && safeCfg.keysByProvider['Google Gemini'];
       if (gem) {
         const first = splitKeys(gem)[0] || '';
-        if (first) localStorage.setItem('note_gemini_api_key', first);
+        if (first) {
+          if (window.MinNoteVault && window.MinNoteVault.secureStorage) {
+            window.MinNoteVault.secureStorage.setItem('note_gemini_api_key', first).catch(() => {
+              try { localStorage.setItem('note_gemini_api_key', first); } catch (_) {}
+            });
+          } else {
+            localStorage.setItem('note_gemini_api_key', first);
+          }
+        }
+      }
+      // Also store encrypted copy of browser API keys for Mobile/PWA security
+      if (window.MinNoteVault && window.MinNoteVault.secureStorage && safeCfg.keysByProvider) {
+        window.MinNoteVault.secureStorage
+          .setItem(BROWSER_CFG_KEY + '_sec_keys', JSON.stringify(safeCfg.keysByProvider))
+          .catch(() => {});
       }
     } catch (_) {}
   }
@@ -451,8 +466,20 @@
         }
       }
 
-      case 'MEA_AI_EXECUTE':
-        return await browserExecuteAi(p.prompt, p.systemPrompt, p);
+      case 'MEA_AI_EXECUTE': {
+        let effPrompt = p.prompt;
+        let effSys = p.systemPrompt;
+        if (p.promptId && window.MinNoteVault && typeof window.MinNoteVault.resolveMobilePrompt === 'function') {
+          try {
+            const vp = await window.MinNoteVault.resolveMobilePrompt(p.promptId);
+            if (vp) {
+              if (!effSys && vp.systemTemplate) effSys = vp.systemTemplate;
+              if (!effPrompt && vp.userTemplate) effPrompt = vp.userTemplate;
+            }
+          } catch (_) {}
+        }
+        return await browserExecuteAi(effPrompt, effSys, p);
+      }
 
       case 'MEA_QB_LIST':
         return {
@@ -656,6 +683,7 @@
     const data = await request(
       'MEA_AI_EXECUTE',
       {
+        promptId: o.promptId || undefined,
         prompt: String(prompt || ''),
         systemPrompt: systemPrompt ? String(systemPrompt) : '',
         provider: o.provider || undefined,

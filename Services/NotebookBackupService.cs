@@ -225,6 +225,43 @@ namespace MinNote.Services
             WriteAllBytesAtomic(targetPath, bytes);
         }
 
+        private static readonly byte[] MnSec1MagicBytes = "MNSEC1"u8.ToArray();
+
+        /// <summary>Kiểm tra nhanh dữ liệu có mang header mã hóa chuẩn MNSEC1 hay không.</summary>
+        public static bool IsMnSec1Blob(ReadOnlySpan<byte> data)
+        {
+            return data.Length >= 42 && data[..6].SequenceEqual(MnSec1MagicBytes);
+        }
+
+        /// <summary>Đóng gói JSON sao lưu/cấu hình sang nhị phân MNSEC1 (Gzip + AES-256-GCM Portable App-Key).</summary>
+        public static byte[] SealBackupJson(string jsonText)
+        {
+            byte[] utf8 = Encoding.UTF8.GetBytes(jsonText ?? "");
+            return MinNoteCryptoCodec.SealMnSec1(utf8, MinNoteCryptoCodec.ContentTypeNotebook);
+        }
+
+        /// <summary>Ghi tệp JSON mã hóa MNSEC1 theo kiểu nguyên tử (nén Gzip + AES-256-GCM, tương thích sync đa máy).</summary>
+        public static void WriteEncryptedJsonAtomic(string targetPath, string jsonText)
+        {
+            byte[] sealedBytes = SealBackupJson(jsonText);
+            WriteAllBytesAtomic(targetPath, sealedBytes);
+        }
+
+        /// <summary>
+        /// Đọc tệp JSON sao lưu/cấu hình có khả năng tự nhận diện chuẩn MNSEC1 mới
+        /// và tương thích ngược 100% với tệp JSON thuần của các phiên bản cũ.
+        /// </summary>
+        public static string ReadMaybeEncryptedText(string path)
+        {
+            byte[] raw = File.ReadAllBytes(path);
+            if (raw.Length == 0) return "";
+            if (IsMnSec1Blob(raw))
+            {
+                return MinNoteCryptoCodec.OpenMnSec1(raw).PlainText;
+            }
+            return Encoding.UTF8.GetString(raw);
+        }
+
         private static string SanitizeSegment(string seg)
         {
             string clean = (seg ?? "").Trim();
@@ -300,7 +337,7 @@ namespace MinNote.Services
                 };
                 try
                 {
-                    WriteAllTextAtomic(RecoveryMetaPath, JsonSerializer.Serialize(current, JsonOpts));
+                    WriteEncryptedJsonAtomic(RecoveryMetaPath, JsonSerializer.Serialize(current, JsonOpts));
                 }
                 catch { }
 
@@ -330,7 +367,7 @@ namespace MinNote.Services
                 }
                 try
                 {
-                    WriteAllTextAtomic(RecoveryMetaPath, JsonSerializer.Serialize(meta, JsonOpts));
+                    WriteEncryptedJsonAtomic(RecoveryMetaPath, JsonSerializer.Serialize(meta, JsonOpts));
                 }
                 catch { }
             }
@@ -350,7 +387,7 @@ namespace MinNote.Services
             {
                 if (File.Exists(RecoveryMetaPath))
                 {
-                    string json = File.ReadAllText(RecoveryMetaPath, Encoding.UTF8);
+                    string json = ReadMaybeEncryptedText(RecoveryMetaPath);
                     return JsonSerializer.Deserialize<RecoverySessionMeta>(json, JsonOpts) ?? new RecoverySessionMeta();
                 }
             }
@@ -376,7 +413,7 @@ namespace MinNote.Services
                 {
                     if (File.Exists(SettingsPath))
                     {
-                        string json = File.ReadAllText(SettingsPath, Encoding.UTF8);
+                        string json = ReadMaybeEncryptedText(SettingsPath);
                         loaded = JsonSerializer.Deserialize<BackupAppSettings>(json, JsonOpts) ?? new BackupAppSettings();
                     }
                 }
@@ -409,7 +446,7 @@ namespace MinNote.Services
 
                 _cachedSettings = current;
                 EnsureDirectoriesExist();
-                WriteAllTextAtomic(SettingsPath, JsonSerializer.Serialize(current, JsonOpts));
+                WriteEncryptedJsonAtomic(SettingsPath, JsonSerializer.Serialize(current, JsonOpts));
                 return new BackupAppSettings
                 {
                     ConfirmExitWhenSaved = current.ConfirmExitWhenSaved,
@@ -598,7 +635,8 @@ namespace MinNote.Services
             };
 
             string json = JsonSerializer.Serialize(snap, JsonOpts);
-            WriteAllTextAtomic(SessionFilePath, json);
+            byte[] sealedBytes = SealBackupJson(json);
+            WriteAllBytesAtomic(SessionFilePath, sealedBytes);
             UpdateLastSavedTimestamp();
 
             var settings = GetSettings();
@@ -607,7 +645,7 @@ namespace MinNote.Services
                 try
                 {
                     string syncSessionPath = Path.Combine(GetSyncBackupRoot(settings.SyncFolderPath), "session.json");
-                    WriteAllTextAtomic(syncSessionPath, json);
+                    WriteAllBytesAtomic(syncSessionPath, sealedBytes);
                 }
                 catch { }
             }
@@ -618,7 +656,7 @@ namespace MinNote.Services
             try
             {
                 if (!File.Exists(SessionFilePath)) return null;
-                string json = File.ReadAllText(SessionFilePath, Encoding.UTF8);
+                string json = ReadMaybeEncryptedText(SessionFilePath);
                 return JsonSerializer.Deserialize<SessionSnapshotData>(json, JsonOpts);
             }
             catch
@@ -764,7 +802,11 @@ namespace MinNote.Services
 
                 if (File.Exists(SessionFilePath))
                 {
-                    WriteAllBytesAtomic(Path.Combine(targetRoot, "session.json"), File.ReadAllBytes(SessionFilePath));
+                    byte[] rawSession = File.ReadAllBytes(SessionFilePath);
+                    byte[] outSession = IsMnSec1Blob(rawSession)
+                        ? rawSession
+                        : MinNoteCryptoCodec.SealMnSec1(rawSession, MinNoteCryptoCodec.ContentTypeNotebook);
+                    WriteAllBytesAtomic(Path.Combine(targetRoot, "session.json"), outSession);
                 }
 
                 string syncedAtUtc = DateTime.UtcNow.ToString("O");
@@ -836,7 +878,7 @@ namespace MinNote.Services
                 {
                     try
                     {
-                        string json = File.ReadAllText(syncSessionPath, Encoding.UTF8);
+                        string json = ReadMaybeEncryptedText(syncSessionPath);
                         session = JsonSerializer.Deserialize<SessionSnapshotData>(json, JsonOpts);
                     }
                     catch { }
@@ -962,7 +1004,7 @@ namespace MinNote.Services
                 {
                     var meta = ReadRecoveryMetaUnsafe();
                     meta.LastSavedUtc = DateTime.UtcNow.ToString("O");
-                    WriteAllTextAtomic(RecoveryMetaPath, JsonSerializer.Serialize(meta, JsonOpts));
+                    WriteEncryptedJsonAtomic(RecoveryMetaPath, JsonSerializer.Serialize(meta, JsonOpts));
                 }
                 catch { }
             }

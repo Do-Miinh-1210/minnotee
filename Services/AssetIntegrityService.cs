@@ -35,6 +35,49 @@ namespace MinNote.Services
 #endif
         }
 
+        public static (bool Ok, List<string> Issues) VerifySecurePak(string pakPath, Action<string>? log = null)
+        {
+            var issues = new List<string>();
+            if (string.IsNullOrWhiteSpace(pakPath) || !File.Exists(pakPath))
+            {
+                issues.Add("Missing Resources/minnote.mnpak.");
+                log?.Invoke("[Integrity] FAILED: Missing Resources/minnote.mnpak.");
+                return (false, issues);
+            }
+
+#if !DEBUG
+            string expectedHex = AssetManifest.PakSha256?.Trim() ?? string.Empty;
+            if (expectedHex.Length == 64)
+            {
+                try
+                {
+                    byte[] expected = Convert.FromHexString(expectedHex);
+                    byte[] actual = SHA256.HashData(File.ReadAllBytes(pakPath));
+                    if (!CryptographicOperations.FixedTimeEquals(actual, expected))
+                    {
+                        string actHex = Convert.ToHexString(actual).ToLowerInvariant();
+                        issues.Add($"Tampered minnote.mnpak (expected {expectedHex[..12]}..., actual {actHex[..12]}...).");
+                        log?.Invoke($"[Integrity] FAILED: {issues[0]}");
+                        return (false, issues);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    issues.Add($"Unable to hash minnote.mnpak: {ex.Message}");
+                    return (false, issues);
+                }
+            }
+#endif
+            if (!EncryptedAssetPackService.Instance.EnsureLoaded(pakPath, log))
+            {
+                issues.Add($"Invalid minnote.mnpak: {EncryptedAssetPackService.Instance.LastError}");
+                return (false, issues);
+            }
+
+            log?.Invoke($"[Integrity] Verified encrypted minnote.mnpak ({EncryptedAssetPackService.Instance.FileCount} assets in RAM).");
+            return (true, issues);
+        }
+
         internal static (bool Ok, List<string> Issues) VerifyWhiteboardAssetsCore(
             string whiteboardDir,
             IReadOnlyDictionary<string, string> expectedHashes,

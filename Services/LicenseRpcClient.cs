@@ -31,6 +31,8 @@ namespace MinNote.Services;
 /// </summary>
 public record LicenseRpcResult(bool Reachable, bool Found, string RowJson, string SignedPayload, string Signature, DateTime? ServerUtc = null);
 
+public record CapabilityEdgeResult(bool Reachable, bool Ok, int StatusCode, string Status, string SignedPayload, string Signature, string Message, DateTime? ServerUtc = null);
+
 /// <summary>
 /// SEC-18 (không server): license được ký trên máy admin (admin/license_signing.py) và lưu trong bảng licenses.
 /// Desktop đọc qua RPC security definer chỉ trả đúng 1 máy, rồi verify chữ ký bằng public key nhúng sẵn.
@@ -117,6 +119,52 @@ public class LicenseRpcClient
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
             return false;
+        }
+    }
+
+    /// <summary>PA1 (SEC-22): Gọi Supabase Edge Function claim-trial để cấp gói dùng thử 1 ngày có chữ ký ECDSA + key_bundle (1 lần/máy).</summary>
+    public Task<CapabilityEdgeResult> ClaimTrialAsync(string machineId, string appVersion, CancellationToken ct = default) =>
+        PostEdgeFunctionAsync("claim-trial", new { machine_id = machineId, app_version = appVersion }, ct);
+
+    /// <summary>SEC-22: Xin gia hạn Offline Lease &amp; key_bundle (kb) mới nhất từ Supabase Edge Function cho máy đã mua bản quyền.</summary>
+    public Task<CapabilityEdgeResult> RefreshCapabilityLeaseAsync(string machineId, CancellationToken ct = default) =>
+        PostEdgeFunctionAsync("refresh-capability-lease", new { machine_id = machineId }, ct);
+
+    private async Task<CapabilityEdgeResult> PostEdgeFunctionAsync(string functionName, object body, CancellationToken ct)
+    {
+        try
+        {
+            var req = new HttpRequestMessage(HttpMethod.Post, $"{_baseUrl}/functions/v1/{functionName}")
+            {
+                Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json")
+            };
+            req.Headers.Add("apikey", _anonKey);
+            req.Headers.Add("Authorization", $"Bearer {_anonKey}");
+
+            using var resp = await _httpClient.SendAsync(req, ct).ConfigureAwait(false);
+            DateTime? serverUtc = resp.Headers.Date?.UtcDateTime;
+            int code = (int)resp.StatusCode;
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return new CapabilityEdgeResult(true, false, code, code == 404 ? "not_deployed" : "empty", "", "", "", serverUtc);
+            }
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            bool ok = root.TryGetProperty("ok", out var okEl) && okEl.ValueKind == JsonValueKind.True;
+            string status = Str(root, "status");
+            string signedPayload = Str(root, "signed_payload");
+            string signature = Str(root, "signature");
+            string message = Str(root, "message");
+            if (string.IsNullOrEmpty(message)) message = Str(root, "error");
+
+            return new CapabilityEdgeResult(true, ok && resp.IsSuccessStatusCode, code, status, signedPayload, signature, message, serverUtc);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            return new CapabilityEdgeResult(false, false, 0, "unreachable", "", "", ex.Message, null);
         }
     }
 

@@ -36,7 +36,8 @@ public sealed record LocalTrialState(
     DateTime LastSeenUtc,
     DateTime EffectiveNowUtc,
     bool IsGiftTrial = false,
-    string GiftLabel = "");
+    string GiftLabel = "",
+    string GiftProofToken = "");
 
 /// <summary>
 /// Quản lý gói dùng thử miễn phí 1 ngày (24 giờ) cho máy tính mới cài đặt MinNote.
@@ -282,7 +283,8 @@ public sealed class LocalTrialService
                     LastSeenUtc: nextSeenUtc,
                     EffectiveNowUtc: effectiveNowUtc,
                     IsGiftTrial: isGift,
-                    GiftLabel: giftLabel);
+                    GiftLabel: giftLabel,
+                    GiftProofToken: giftProof);
             }
 
             // Chưa có dấu vết dùng thử nào trên máy
@@ -467,7 +469,8 @@ public sealed class LocalTrialService
                 LastSeenUtc: effectiveNowUtc,
                 EffectiveNowUtc: effectiveNowUtc,
                 IsGiftTrial: true,
-                GiftLabel: label);
+                GiftLabel: label,
+                GiftProofToken: normalizedToken);
 
             string expiryText = newExpiresUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy");
             return (true, $"Đã kích hoạt thành công \"{label}\" (hết hạn lúc {expiryText}).", newState);
@@ -517,6 +520,7 @@ public sealed class LocalTrialService
             IsLocalTrial = true,
             IsGiftTrial = state.IsGiftTrial,
             TrialGiftLabel = state.GiftLabel,
+            GiftProofToken = state.GiftProofToken,
             IsTrialTampered = state.IsTampered,
             TrialJustStarted = state.JustStarted,
             TrialExpiresUtc = state.ExpiresUtc

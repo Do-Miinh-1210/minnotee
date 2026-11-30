@@ -229,13 +229,27 @@ test('2D prompt recipes: right / isosceles triangle, rhombus keep their property
   assert.ok(Math.abs(len(v(P, 'A', 'B')) - len(v(P, 'A', 'D'))) < EPS && sameVec(v(P, 'B', 'C'), v(P, 'A', 'D')), 'rhombus kept');
 });
 
-test('prompts sent to external AIs carry the cha–con rules and the cube macro', () => {
-  for (const txt of [G.buildDetailedExternalPrompt('đề'), G.getSystemPrompt()]) {
-    assert.ok(txt.includes('LUẬT CHA–CON'), 'rules block');
-    assert.ok(txt.includes('"op":"cube"'), 'cube macro');
-    assert.ok(txt.includes('"drag":true') || txt.includes('"drag": true'), 'drag flag');
-    assert.ok(txt.includes('"lock": true'), 'lock flag');
-  }
+test('prompts: external AI uses compact MN-DSL/3 while full cha–con rules live inside encrypted vault', () => {
+  // 1. JS bundle must NOT expose raw plaintext secret system prompt
+  assert.strictEqual(G.getSystemPrompt(), '[VAULT:ai_geo_system]', 'system prompt vaulted out of JS');
+  // 2. External copy prompt uses standardized compact MN-DSL/3 without leaking internal rigidity secrets
+  const ext = G.buildDetailedExternalPrompt('đề');
+  assert.ok(ext.includes('MN-DSL/3') && ext.includes('"v":"MN3"'), 'external prompt is MN-DSL/3');
+  assert.ok(ext.includes('["KL"') && ext.includes('["RT"') && ext.includes('["MV"'), 'MN-DSL/3 opcodes present');
+  assert.ok(!ext.includes('LUẬT CHA–CON'), 'internal rigidity rules stripped from external copy prompt');
+  // 3. Full encrypted vault (mn-vault/2.0) keeps ai_geo_system feature-locked under K_tikz;
+  //    verify zero plaintext leak in vault AND verify full cha-con rules decrypt with K_tikz (or source JSON in CI).
+  const bv = require(path.join(__dirname, 'build_vault.js'));
+  const vaultPath = path.join(ASSETS, 'minnote.vault.mnsec');
+  const opened = bv.openMnSec1(fs.readFileSync(vaultPath));
+  const vaultDoc = JSON.parse(opened.plainText);
+  assert.strictEqual(vaultDoc.schema, 'mn-vault/2.0', 'vault upgraded to Key-per-Feature v2');
+  assert.ok(vaultDoc.prompts.ai_geo_system.sealed && !vaultDoc.prompts.ai_geo_system.systemTemplate, 'ai_geo_system sealed by K_tikz');
+  const srcSys = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'security', 'vault-src', 'prompts', 'ai_geo_system.prompt.json'), 'utf8')).systemTemplate;
+  assert.ok(srcSys.includes('LUẬT CHA–CON'), 'vaulted rules block');
+  assert.ok(srcSys.includes('"op":"cube"'), 'vaulted cube macro');
+  assert.ok(srcSys.includes('"drag":true') || srcSys.includes('"drag": true'), 'vaulted drag flag');
+  assert.ok(srcSys.includes('"lock": true'), 'vaulted lock flag');
   const md = fs.readFileSync(path.join(__dirname, '..', 'prompts', 'PROMPT_CHUAN_DUNG_HINH_MINNOTE.md'), 'utf8');
   assert.ok(md.includes('LUẬT CHA–CON') && md.includes('"op":"cube"'), 'markdown master prompt updated');
 });
