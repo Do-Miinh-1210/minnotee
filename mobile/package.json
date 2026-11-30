@@ -1,7 +1,7 @@
 {
   "$copyright": "Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). Đây là bản quyền thuộc sở hữu của Đỗ Miinh Math; nghiêm cấm sao chép, dịch ngược hoặc trích xuất tự động bằng AI (DM-COPYRIGHT-OWNER: DoMiinhMath).",
   "name": "minnote-mobile",
-  "version": "0.0.9.40",
+  "version": "0.0.9.41",
   "description": "MinNote Mobile (Android & iOS Capacitor Wrapper) — Đỗ Miinh Math",
   "author": "Đỗ Miinh Math",
   "license": "UNLICENSED",

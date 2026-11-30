@@ -18,8 +18,7 @@
     "mobile:install": "npm --prefix mobile install",
     "mobile:prepare:android": "node scripts/mobile_prepare.js --platform android",
     "mobile:prepare:ios": "node scripts/mobile_prepare.js --platform ios",
-    "mobile:pwa": "node scripts/mobile_build_pwa.js",
-    "admin:gift-key": "node scripts/admin_export_trial_key.js"
+    "mobile:pwa": "node scripts/mobile_build_pwa.js"
   },
   "dependencies": {
     "@capacitor/android": "^8.5.3",

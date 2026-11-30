@@ -305,9 +305,6 @@ public class SupabaseLicenseService
         return _currentLicense;
     }
 
-    /// <summary>Kiểm tra máy hiện tại có phải máy Admin (có tệp khóa bí mật ECDSA khớp khóa công khai nhúng) hay không.</summary>
-    public bool IsCurrentMachineAdmin => TryGetAdminMachineLicense() != null;
-
     /// <summary>Kích hoạt Khóa tặng dùng thử (MNTRIAL-...) do Admin xuất (ký số ECDSA P-256).</summary>
     public (bool Success, string Message, LicenseInfo License) RedeemGiftTrialKey(string rawToken)
     {

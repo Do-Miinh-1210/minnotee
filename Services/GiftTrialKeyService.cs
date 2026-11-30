@@ -18,9 +18,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Linq;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -58,42 +55,14 @@ public sealed class GiftTrialPayload
 }
 
 /// <summary>
-/// Quản lý Khóa tặng dùng thử (MNTRIAL-...) được ký số ECDSA P-256 bởi khóa bí mật Admin.
-/// - Cùng một định dạng dùng chung 100% giữa Windows (C# ECDsa) và Mobile (WebCrypto SubtleCrypto).
-/// - Không thể làm giả nếu không có tệp khóa bí mật ~/.matrixexamai/license_signing_key.pem.
+/// Chỉ xác thực (verify-only) Khóa tặng dùng thử (MNTRIAL-...) bằng khóa công khai ECDSA P-256 nhúng sẵn.
+/// Phần ký & xuất khóa nằm tách biệt hoàn toàn trong ứng dụng quản trị Admin_MatrixExamAI.
 /// </summary>
 public static class GiftTrialKeyService
 {
     public const string TokenPrefix = "MNTRIAL-";
     public const int MinHours = 1;
     public const int MaxHours = 365 * 24;
-
-    private static readonly JsonSerializerOptions CompactJsonOptions = new()
-    {
-        WriteIndented = false,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
-
-    public static string GetAdminPrivateKeyPath() =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".matrixexamai", "license_signing_key.pem");
-
-    public static bool HasVerifiedAdminSigningKey()
-    {
-        try
-        {
-            string pemPath = GetAdminPrivateKeyPath();
-            if (!File.Exists(pemPath)) return false;
-            using var priv = ECDsa.Create();
-            priv.ImportFromPem(File.ReadAllText(pemPath));
-            byte[] challenge = RandomNumberGenerator.GetBytes(32);
-            byte[] sig = priv.SignData(challenge, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-            return LicenseRpcClient.TryVerify(Convert.ToBase64String(challenge), Convert.ToBase64String(sig), out _);
-        }
-        catch
-        {
-            return false;
-        }
-    }
 
     public static string NormalizeToken(string? raw)
     {
@@ -221,95 +190,6 @@ public static class GiftTrialKeyService
         payload = parsed;
         return true;
     }
-
-    public static bool TryExportFromAdminKey(
-        int hours,
-        string? targetMachineId,
-        int redeemWindowDays,
-        string? label,
-        out string token,
-        out GiftTrialPayload? payload,
-        out string error,
-        string? customPrivateKeyPem = null)
-    {
-        token = string.Empty;
-        payload = null;
-        error = string.Empty;
-
-        if (hours < MinHours || hours > MaxHours)
-        {
-            error = $"Thời lượng dùng thử phải từ {MinHours} giờ đến {MaxHours} giờ.";
-            return false;
-        }
-
-        string pemText;
-        if (!string.IsNullOrWhiteSpace(customPrivateKeyPem))
-        {
-            pemText = customPrivateKeyPem;
-        }
-        else
-        {
-            string pemPath = GetAdminPrivateKeyPath();
-            if (!File.Exists(pemPath))
-            {
-                error = "Không tìm thấy khóa ký Admin (~/.matrixexamai/license_signing_key.pem) trên máy này.";
-                return false;
-            }
-            pemText = File.ReadAllText(pemPath);
-        }
-
-        try
-        {
-            DateTime nowUtc = DateTime.UtcNow;
-            int validWindow = Math.Clamp(redeemWindowDays <= 0 ? 30 : redeemWindowDays, 1, 365);
-            string mid = string.IsNullOrWhiteSpace(targetMachineId) ? "*" : targetMachineId.Trim().ToUpperInvariant();
-            string randHex = Convert.ToHexString(RandomNumberGenerator.GetBytes(4));
-            string codeId = $"GT-{nowUtc:yyyyMMdd}-{randHex}";
-
-            string displayLabel = string.IsNullOrWhiteSpace(label)
-                ? (hours % 24 == 0 ? $"Quà tặng dùng thử {hours / 24} ngày" : $"Quà tặng dùng thử {hours} giờ")
-                : label.Trim();
-
-            var p = new GiftTrialPayload
-            {
-                Version = 1,
-                Kind = "gift_trial",
-                CodeId = codeId,
-                MachineId = mid,
-                Hours = hours,
-                RedeemBeforeUtc = nowUtc.AddDays(validWindow).ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-                IssuedAtUtc = nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-                Label = displayLabel,
-                Features = LocalTrialService.TrialFeatures.ToList()
-            };
-
-            string payloadJson = JsonSerializer.Serialize(p, CompactJsonOptions);
-            byte[] payloadBytes = Encoding.UTF8.GetBytes(payloadJson);
-
-            using var priv = ECDsa.Create();
-            priv.ImportFromPem(pemText);
-            byte[] sigBytes = priv.SignData(payloadBytes, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
-
-            // Tự kiểm chứng khớp với khóa công khai nhúng trong app
-            if (!LicenseRpcClient.TryVerify(Convert.ToBase64String(payloadBytes), Convert.ToBase64String(sigBytes), out _))
-            {
-                error = "Khóa bí mật trên máy không khớp với khóa công khai nhúng trong MinNote.";
-                return false;
-            }
-
-            token = TokenPrefix + ToBase64Url(payloadBytes) + "." + ToBase64Url(sigBytes);
-            payload = p;
-            return true;
-        }
-        catch (Exception ex)
-        {
-            error = $"Không thể ký khóa tặng dùng thử: {ex.Message}";
-            return false;
-        }
-    }
-
-    public static string ToBase64Url(byte[] bytes) =>
-        Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
     public static bool TryFromBase64Url(string input, out byte[] bytes)
     {

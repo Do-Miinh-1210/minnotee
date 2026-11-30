@@ -48,13 +48,8 @@ public partial class ActivationDialog : FluentWindow
 
     private void ActivationDialog_Loaded(object sender, RoutedEventArgs e)
     {
-        var current = _licenseService.GetCurrentLicense();
-        UpdateLicenseDisplay(current);
+        UpdateLicenseDisplay(_licenseService.GetCurrentLicense());
         UpdateVietQrImage();
-        if (CardAdminGiftExport != null)
-        {
-            CardAdminGiftExport.Visibility = _licenseService.IsCurrentMachineAdmin ? Visibility.Visible : Visibility.Collapsed;
-        }
     }
 
     private void UpdateLicenseDisplay(LicenseInfo info)
@@ -199,62 +194,6 @@ public partial class ActivationDialog : FluentWindow
         if (ok && TxtGiftTrialKey != null)
         {
             TxtGiftTrialKey.Text = string.Empty;
-        }
-    }
-
-    private void BtnExportAdminGiftKey_Click(object sender, RoutedEventArgs e)
-    {
-        int hours = 168;
-        if (CmbAdminGiftDuration?.SelectedItem is ComboBoxItem durItem &&
-            durItem.Tag is string durTag &&
-            int.TryParse(durTag, out int parsedHours))
-        {
-            hours = parsedHours;
-        }
-
-        int redeemWindowDays = 30;
-        if (CmbAdminGiftRedeemWindow?.SelectedItem is ComboBoxItem winItem &&
-            winItem.Tag is string winTag &&
-            int.TryParse(winTag, out int parsedWin))
-        {
-            redeemWindowDays = parsedWin;
-        }
-
-        string targetMid = (TxtAdminGiftTargetMid?.Text ?? string.Empty).Trim();
-        string label = (TxtAdminGiftLabel?.Text ?? string.Empty).Trim();
-
-        if (!GiftTrialKeyService.TryExportFromAdminKey(hours, targetMid, redeemWindowDays, label, out string token, out var payload, out string err) || payload == null)
-        {
-            ShowNotify(err, InfoBarSeverity.Error);
-            return;
-        }
-
-        if (TxtAdminExportedKey != null)
-        {
-            TxtAdminExportedKey.Text = token;
-        }
-
-        try { Clipboard.SetText(token); } catch { }
-        string scopeText = payload.MachineId == "*" ? "mọi máy (1 lần/máy)" : $"riêng Mã máy {payload.MachineId}";
-        ShowNotify($"Đã xuất & sao chép khóa {payload.CodeId} ({payload.Label}, áp dụng cho {scopeText})!", InfoBarSeverity.Success);
-    }
-
-    private void BtnCopyExportedGiftKey_Click(object sender, RoutedEventArgs e)
-    {
-        string token = TxtAdminExportedKey?.Text ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(token))
-        {
-            ShowNotify("Hãy bấm \"Xuất khóa tặng & Sao chép\" trước.", InfoBarSeverity.Informational);
-            return;
-        }
-        try
-        {
-            Clipboard.SetText(token);
-            ShowNotify("Đã sao chép khóa tặng dùng thử vào khay nhớ tạm!", InfoBarSeverity.Success);
-        }
-        catch (Exception ex)
-        {
-            ShowNotify($"Lỗi sao chép: {ex.Message}", InfoBarSeverity.Error);
         }
     }
 
