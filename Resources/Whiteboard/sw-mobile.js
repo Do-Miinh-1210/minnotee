@@ -28,6 +28,7 @@ const CORE_SHELL = [
   './katex.min.js',
   './assets/minnote-mobile.css',
   './assets/minnote-mobile-bridge.js',
+  './assets/minnote-mobile-license.js',
   './assets/index-BQ73TrLm.css',
   './assets/index-CTbULhps.js',
   './assets/ui-v2/minnote-ui-v2.css',

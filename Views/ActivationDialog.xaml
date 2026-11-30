@@ -118,8 +118,22 @@
                             <ui:Button x:Name="BtnContactZalo" Appearance="Secondary" Icon="{ui:SymbolIcon Chat24}" 
                                        Content="Mở Zalo Admin (033.999.8261)" HorizontalAlignment="Stretch" Padding="12,8" Click="BtnContactZalo_Click" />
 
+                            <!-- Nhập Khóa tặng dùng thử từ Admin (MNTRIAL-...) -->
+                            <Border Background="#0A6C5CF5" BorderBrush="#336C5CF5" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,14,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="Nhập khóa tặng dùng thử từ Admin (MNTRIAL-...):" FontWeight="SemiBold" FontSize="11.5" Margin="0,0,0,6" />
+                                    <DockPanel>
+                                        <ui:Button x:Name="BtnRedeemGiftKey" DockPanel.Dock="Right" Appearance="Primary"
+                                                   Content="Kích hoạt" Padding="12,6" Margin="6,0,0,0" Click="BtnRedeemGiftKey_Click" />
+                                        <ui:TextBox x:Name="TxtGiftTrialKey" PlaceholderText="Dán khóa MNTRIAL-..." FontFamily="Consolas" FontSize="11.5" />
+                                    </DockPanel>
+                                    <TextBlock Text="Khóa tặng dùng thử do Admin ký số ECDSA, dùng được cả trên Windows và Điện thoại (Android/PWA) ngay cả khi ngoại tuyến." 
+                                               FontSize="10" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,6,0,0" />
+                                </StackPanel>
+                            </Border>
+
                             <TextBlock Text="Phần mềm tự động lưu chữ ký số bản quyền offline sau khi kích hoạt thành công, cho phép bạn tiếp tục sử dụng ngay cả khi không có mạng Internet." 
-                                       FontSize="10.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,16,0,0" />
+                                       FontSize="10.5" Foreground="{DynamicResource TextFillColorTertiaryBrush}" TextWrapping="Wrap" Margin="0,12,0,0" />
                         </StackPanel>
                     </Border>
 
@@ -167,6 +181,73 @@
                         </StackPanel>
                     </Border>
                 </Grid>
+
+                <!-- Khu vực dành riêng cho máy Quản trị viên: Xuất khóa tặng dùng thử -->
+                <Border x:Name="CardAdminGiftExport" Visibility="Collapsed"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="#66F59E0B" BorderThickness="1"
+                        CornerRadius="8" Padding="16" Margin="0,0,0,14">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                            <ui:SymbolIcon Symbol="ShieldKeyhole24" FontSize="16" Foreground="#F59E0B" Margin="0,0,6,0" VerticalAlignment="Center" />
+                            <TextBlock Text="Quản trị viên • Xuất khóa tặng dùng thử (Ký số ECDSA P-256)" FontWeight="Bold" FontSize="13.5" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="170" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Thời lượng tặng:" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbAdminGiftDuration">
+                                    <ComboBoxItem Content="1 ngày (24 giờ)" Tag="24" />
+                                    <ComboBoxItem Content="3 ngày" Tag="72" />
+                                    <ComboBoxItem Content="7 ngày (1 tuần)" Tag="168" IsSelected="True" />
+                                    <ComboBoxItem Content="14 ngày (2 tuần)" Tag="336" />
+                                    <ComboBoxItem Content="30 ngày (1 tháng)" Tag="720" />
+                                    <ComboBoxItem Content="90 ngày (3 tháng)" Tag="2160" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="Hạn chót nhập mã:" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+                                <ComboBox x:Name="CmbAdminGiftRedeemWindow">
+                                    <ComboBoxItem Content="Trong 7 ngày" Tag="7" />
+                                    <ComboBoxItem Content="Trong 30 ngày" Tag="30" IsSelected="True" />
+                                    <ComboBoxItem Content="Trong 90 ngày" Tag="90" />
+                                </ComboBox>
+                            </StackPanel>
+
+                            <StackPanel Grid.Column="4">
+                                <TextBlock Text="Ràng buộc Mã máy (để trống = dùng cho mọi máy, 1 lần/máy):" FontSize="11" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Margin="0,0,0,4" />
+                                <ui:TextBox x:Name="TxtAdminGiftTargetMid" PlaceholderText="VD: XXXX-XXXX-XXXX hoặc để trống (*)" FontFamily="Consolas" />
+                            </StackPanel>
+                        </Grid>
+
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="10" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <ui:TextBox x:Name="TxtAdminGiftLabel" Grid.Column="0" PlaceholderText="Nhãn hiển thị (tùy chọn, VD: Quà tặng thầy/cô dùng thử 7 ngày)" />
+                            <ui:Button x:Name="BtnExportAdminGiftKey" Grid.Column="2" Appearance="Primary" Icon="{ui:SymbolIcon Key24}"
+                                       Content="Xuất khóa tặng &amp; Sao chép" Padding="14,7" Click="BtnExportAdminGiftKey_Click" />
+                        </Grid>
+
+                        <DockPanel>
+                            <ui:Button x:Name="BtnCopyExportedGiftKey" DockPanel.Dock="Right" Appearance="Secondary" Icon="{ui:SymbolIcon Copy24}"
+                                       Content="Chép khóa" Padding="10,6" Margin="6,0,0,0" Click="BtnCopyExportedGiftKey_Click" />
+                            <ui:TextBox x:Name="TxtAdminExportedKey" IsReadOnly="True" PlaceholderText="Khóa MNTRIAL-... sau khi xuất sẽ hiện tại đây"
+                                        FontFamily="Consolas" FontSize="11" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
 
                 <!-- InfoNotification -->
                 <ui:InfoBar x:Name="InfoActivation" Margin="0,4,0,0" IsOpen="False" />

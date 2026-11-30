@@ -487,4 +487,222 @@ html.dark .mn-mobile-toast {
   color: #f8fafc;
   border: 1px solid rgba(148, 163, 184, 0.25);
 }
+
+/* ============================================================================
+   7. MOBILE LICENSE / TRIAL STATUS PILL & HARD LOCK OVERLAY
+   ============================================================================ */
+html.mn-license-locked #root,
+html.mn-license-locked .calc,
+html.mn-license-locked .calc-screen,
+html.mn-license-locked #mea-mindmap-container,
+html.mn-license-locked #mn-calc-window {
+  visibility: hidden !important;
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+.mn-mob-lic-pill {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  bottom: calc(38px + env(safe-area-inset-bottom, 0px));
+  z-index: 9500;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 11px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #1d4ed8;
+  font: 600 11.5px/1 "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.mn-mob-lic-pill.is-paid {
+  border-color: rgba(16, 185, 129, 0.4);
+  color: #047857;
+}
+html.dark .mn-mob-lic-pill {
+  background: rgba(30, 41, 59, 0.92);
+  color: #93c5fd;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+html.dark .mn-mob-lic-pill.is-paid {
+  color: #6ee7b7;
+}
+
+.mn-mob-lock-overlay,
+.mn-mob-lic-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483640;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.96);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-sizing: border-box;
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+.mn-mob-lic-sheet {
+  background: rgba(15, 23, 42, 0.72);
+}
+.mn-mob-lock-overlay.is-visible,
+.mn-mob-lic-sheet.is-open {
+  display: flex !important;
+}
+
+.mn-mob-lock-card {
+  width: 100%;
+  max-width: 440px;
+  max-height: calc(100dvh - 36px);
+  overflow-y: auto;
+  background: #1e2230;
+  color: #f1f5f9;
+  border: 1px solid #334155;
+  border-radius: 16px;
+  padding: 22px 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  box-sizing: border-box;
+}
+.mn-mob-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 15px;
+}
+.mn-mob-lock-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  background: rgba(245, 158, 11, 0.14);
+  color: #f59e0b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.mn-mob-lock-title {
+  margin: 0 0 8px;
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  color: #f8fafc;
+}
+.mn-mob-lock-reason {
+  margin: 0 0 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+  color: #cbd5e1;
+}
+.mn-mob-lock-mid-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #121622;
+  border: 1px solid #2b3449;
+  margin-bottom: 12px;
+}
+.mn-mob-lock-mid-lbl {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+.mn-mob-lock-mid-lbl strong {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 14px;
+  color: #fbbf24;
+  letter-spacing: 0.4px;
+}
+.mn-mob-gift-box {
+  padding: 12px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(96, 165, 250, 0.28);
+  margin-bottom: 14px;
+}
+.mn-mob-gift-lbl {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: #bfdbfe;
+  margin-bottom: 8px;
+}
+.mn-mob-gift-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.mn-mob-gift-input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #334155;
+  background: #0f172a;
+  color: #f8fafc;
+  font: 500 12px/1 Consolas, ui-monospace, monospace;
+  outline: none;
+}
+.mn-mob-gift-input:focus {
+  border-color: #3b82f6;
+}
+.mn-mob-gift-msg {
+  margin-top: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+  min-height: 0;
+  color: #cbd5e1;
+}
+.mn-mob-gift-msg.is-ok { color: #34d399; }
+.mn-mob-gift-msg.is-err { color: #fbbf24; }
+.mn-mob-lock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.mn-mob-btn-primary,
+.mn-mob-btn-secondary,
+.mn-mob-btn-sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font: 600 12.5px/1 "Be Vietnam Pro", system-ui, sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.mn-mob-btn-primary {
+  background: #2563eb;
+  color: #ffffff;
+}
+.mn-mob-btn-secondary {
+  background: #273147;
+  color: #e2e8f0;
+  border-color: #3b4863;
+}
+.mn-mob-btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  background: #273147;
+  color: #e2e8f0;
+  border-color: #3b4863;
+}
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */

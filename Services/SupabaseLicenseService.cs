@@ -56,9 +56,15 @@ public class LicenseInfo
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsAdminMachine { get; set; }
 
-    // Dùng thử 1 ngày cục bộ (chỉ được gán trong bộ nhớ bởi LocalTrialService sau khi xác minh DPAPI + HMAC + đa neo)
+    // Dùng thử 1 ngày cục bộ / Khóa tặng dùng thử từ Admin (chỉ gán trong bộ nhớ sau khi xác minh DPAPI + HMAC + ECDSA)
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsLocalTrial { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsGiftTrial { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string TrialGiftLabel { get; set; } = string.Empty;
 
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsTrialTampered { get; set; }
@@ -72,7 +78,7 @@ public class LicenseInfo
     public bool IsActive => (string.Equals(Status, "active", StringComparison.OrdinalIgnoreCase) ||
                              string.Equals(Status, "trial", StringComparison.OrdinalIgnoreCase)) && !IsExpired;
 
-    // SEC-21: bản quyền thường hết hạn theo cuối ngày Expiry (UTC); dùng thử 1 ngày hết hạn chính xác theo mốc 24 giờ UTC
+    // SEC-21: bản quyền thường hết hạn theo cuối ngày Expiry (UTC); dùng thử 1 ngày / khóa tặng hết hạn chính xác theo mốc UTC
     public bool IsExpired =>
         IsTrialTampered
         || (TrialExpiresUtc is DateTime trialExp
@@ -85,9 +91,15 @@ public class LicenseInfo
         var rem = exp - DateTime.UtcNow;
         if (rem <= TimeSpan.Zero) return "Hết hạn";
         int totalMinutes = Math.Max(1, (int)Math.Ceiling(rem.TotalMinutes));
-        int hours = totalMinutes / 60;
+        int totalHours = totalMinutes / 60;
         int mins = totalMinutes % 60;
-        return hours > 0 ? $"{hours}g {mins:D2}p" : $"{mins} phút";
+        if (totalHours >= 24)
+        {
+            int days = totalHours / 24;
+            int remHours = totalHours % 24;
+            return remHours > 0 ? $"{days}n {remHours}g" : $"{days} ngày";
+        }
+        return totalHours > 0 ? $"{totalHours}g {mins:D2}p" : $"{mins} phút";
     }
 
     private static readonly string[] ExpiryFormats = ["yyyy-MM-dd", "dd-MM-yyyy", "dd/MM/yyyy", "yyyy/MM/dd"];
@@ -129,7 +141,7 @@ public class LicenseInfo
     }
 
     public string BadgeText => IsLocalTrial
-        ? (IsActive ? "DÙNG THỬ 1 NGÀY" : "HẾT HẠN DÙNG THỬ")
+        ? (IsActive ? (IsGiftTrial ? "DÙNG THỬ TẶNG" : "DÙNG THỬ 1 NGÀY") : "HẾT HẠN DÙNG THỬ")
         : (IsActive
             ? (string.Equals(Status, "trial", StringComparison.OrdinalIgnoreCase) ? $"DÙNG THỬ {DisplayTier}" : $"ĐÃ KÍCH HOẠT {DisplayTier}")
             : (string.Equals(Status, "revoked", StringComparison.OrdinalIgnoreCase) ? "ĐÃ KHÓA / THU HỒI"
@@ -293,7 +305,37 @@ public class SupabaseLicenseService
         return _currentLicense;
     }
 
-    /// <summary>Cập nhật nhanh trạng thái dùng thử 1 ngày (kiểm tra hết hạn 24 giờ & chống lùi giờ) mà không cần gọi mạng.</summary>
+    /// <summary>Kiểm tra máy hiện tại có phải máy Admin (có tệp khóa bí mật ECDSA khớp khóa công khai nhúng) hay không.</summary>
+    public bool IsCurrentMachineAdmin => TryGetAdminMachineLicense() != null;
+
+    /// <summary>Kích hoạt Khóa tặng dùng thử (MNTRIAL-...) do Admin xuất (ký số ECDSA P-256).</summary>
+    public (bool Success, string Message, LicenseInfo License) RedeemGiftTrialKey(string rawToken)
+    {
+        if (TryGetAdminMachineLicense() is { } admin)
+        {
+            return (true, "Máy Quản trị viên đã có bản quyền ULTRA vĩnh viễn.", admin);
+        }
+
+        var (hwm, hwmCorrupted) = ReadHighWaterMarkUtc();
+        var (ok, msg, st) = _localTrialService.RedeemGiftTrialKey(
+            _machineId,
+            rawToken,
+            serverUtc: null,
+            clockHwmUtc: hwm,
+            clockHwmCorrupted: hwmCorrupted);
+
+        if (ok && st.Exists)
+        {
+            var updated = LocalTrialService.BuildTrialLicense(_machineId, st);
+            _currentLicense = updated;
+            LicenseChanged?.Invoke(this, updated);
+            return (true, msg, updated);
+        }
+
+        return (false, msg, GetCurrentLicense());
+    }
+
+    /// <summary>Cập nhật nhanh trạng thái dùng thử 1 ngày / khóa tặng (kiểm tra hết hạn & chống lùi giờ) mà không cần gọi mạng.</summary>
     public LicenseInfo RefreshLocalTrialState()
     {
         if (TryGetAdminMachineLicense() is { } admin) return _currentLicense = admin;

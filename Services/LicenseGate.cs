@@ -45,7 +45,12 @@ public static class LicenseGate
                 return (GateState.Locked, "Phát hiện đồng hồ hệ thống bị chỉnh lùi hoặc dữ liệu dùng thử không hợp lệ. Vui lòng đồng bộ lại giờ hệ thống và gửi Mã máy bên dưới cho Quản trị viên để kích hoạt.");
 
             if (!info.IsActive)
-                return (GateState.Locked, $"Thời gian dùng thử 1 ngày cho máy này đã kết thúc ({info.Expiry}). Gửi Mã máy bên dưới cho Quản trị viên để kích hoạt bản quyền.");
+            {
+                string trialKind = info.IsGiftTrial && !string.IsNullOrWhiteSpace(info.TrialGiftLabel)
+                    ? info.TrialGiftLabel
+                    : "dùng thử 1 ngày";
+                return (GateState.Locked, $"Thời gian {trialKind} cho máy này đã kết thúc ({info.Expiry}). Nhập khóa tặng dùng thử từ Admin hoặc gửi Mã máy bên dưới để kích hoạt bản quyền.");
+            }
 
             return IsGranted(info, featureId)
                 ? (GateState.Allowed, string.Empty)

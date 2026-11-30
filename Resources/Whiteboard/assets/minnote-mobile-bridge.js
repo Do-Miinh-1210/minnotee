@@ -521,6 +521,27 @@
   // ---- Android Hardware Back Button handler ----
   let lastBackTs = 0;
   function handleHardwareBack() {
+    // 0. If license/trial lock screen is active, NEVER dismiss it — only allow double-back to exit app
+    if (document.documentElement.classList.contains('mn-license-locked') ||
+        (window.__minnoteMobileLicense && typeof window.__minnoteMobileLicense.isLocked === 'function' && window.__minnoteMobileLicense.isLocked())) {
+      const nowLocked = Date.now();
+      if (nowLocked - lastBackTs < 2000) {
+        const appPlugin = getCapPlugin('App');
+        if (appPlugin && typeof appPlugin.exitApp === 'function') appPlugin.exitApp();
+        return;
+      }
+      lastBackTs = nowLocked;
+      notifyToast('Nhấn Quay lại lần nữa để thoát MinNote');
+      return;
+    }
+
+    // 0b. Close open mobile license sheet
+    const licSheet = document.getElementById('mn-mobile-lic-sheet');
+    if (licSheet && licSheet.classList.contains('is-open')) {
+      licSheet.classList.remove('is-open');
+      return;
+    }
+
     // 1. Close open in-app MinNoteDialog
     const dlgCancel = document.querySelector('.mn-dlg-overlay .mn-dlg-cancel, .mn-dlg-overlay .mn-dlg-close, .mn-dlg-overlay button');
     if (dlgCancel) { dlgCancel.click(); return; }

@@ -3388,8 +3388,16 @@ namespace MinNote
             PromptPasteHtmlContent();
         }
 
+        private bool IsWhiteboardAllowed()
+        {
+            if (PanelLocked != null && PanelLocked.Visibility == Visibility.Visible) return false;
+            var (state, _) = LicenseGate.Evaluate(SupabaseLicenseService.Instance.GetCurrentLicense(), LicenseGate.Whiteboard, _onlineCheckDone);
+            return state == GateState.Allowed;
+        }
+
         private void PromptPasteHtmlContent()
         {
+            if (!IsWhiteboardAllowed()) return;
             try
             {
                 string text = "";
@@ -3422,6 +3430,7 @@ namespace MinNote
 
         private void MainWindow_Drop(object sender, DragEventArgs e)
         {
+            if (!IsWhiteboardAllowed()) return;
             if (e.Data.GetDataPresent(DataFormats.FileDrop))
             {
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -3448,6 +3457,7 @@ namespace MinNote
 
         private void PromptAndPresentHtmlFile()
         {
+            if (!IsWhiteboardAllowed()) return;
             try
             {
                 var dlg = new Microsoft.Win32.OpenFileDialog
@@ -3516,13 +3526,17 @@ namespace MinNote
                 if (info.IsActive)
                 {
                     string rem = info.FormatTrialRemaining();
-                    BtnLicenseTop.Content = $"Dùng thử: còn {rem}";
-                    BtnLicenseTop.ToolTip = $"Bản dùng thử miễn phí 1 ngày (máy mới cài đặt)\nHết hạn: {info.Expiry} (còn {rem})\nMã máy: {info.MachineId}\n(Bấm để kích hoạt bản quyền chính thức)";
+                    string prefix = info.IsGiftTrial ? "Dùng thử tặng" : "Dùng thử";
+                    string titleLabel = info.IsGiftTrial && !string.IsNullOrWhiteSpace(info.TrialGiftLabel)
+                        ? info.TrialGiftLabel
+                        : "Bản dùng thử miễn phí 1 ngày (máy mới cài đặt)";
+                    BtnLicenseTop.Content = $"{prefix}: còn {rem}";
+                    BtnLicenseTop.ToolTip = $"{titleLabel}\nHết hạn: {info.Expiry} (còn {rem})\nMã máy: {info.MachineId}\n(Bấm để nhập khóa tặng hoặc kích hoạt bản quyền)";
                 }
                 else
                 {
                     BtnLicenseTop.Content = "Hết hạn dùng thử";
-                    BtnLicenseTop.ToolTip = $"Đã hết hạn dùng thử 1 ngày ({info.Expiry})\nMã máy: {info.MachineId}\n(Bấm để kích hoạt bản quyền)";
+                    BtnLicenseTop.ToolTip = $"Đã hết hạn dùng thử ({info.Expiry})\nMã máy: {info.MachineId}\n(Bấm để nhập khóa tặng hoặc kích hoạt bản quyền)";
                 }
                 try
                 {
@@ -3695,6 +3709,7 @@ namespace MinNote
 
         private void BtnQuestionBankTop_Click(object sender, RoutedEventArgs e)
         {
+            if (!IsWhiteboardAllowed()) return;
             ExecuteScriptSafe("if (typeof toggleQuestionBankModal === 'function') toggleQuestionBankModal();");
         }
 
@@ -3727,7 +3742,9 @@ namespace MinNote
             BtnRecheckLicense.IsEnabled = state != GateState.Checking;
             TxtLockedTitle.Text = state == GateState.Checking
                 ? "Đang kiểm tra bản quyền…"
-                : (info.IsLocalTrial && !info.IsActive ? "Đã hết hạn dùng thử 1 ngày" : "MinNote đang bị khóa");
+                : (info.IsLocalTrial && !info.IsActive
+                    ? (info.IsGiftTrial ? "Đã hết hạn khóa dùng thử" : "Đã hết hạn dùng thử 1 ngày")
+                    : "MinNote đang bị khóa");
             IconLocked.Symbol = state == GateState.Checking ? SymbolRegular.ShieldCheckmark24 : SymbolRegular.LockClosed24;
             TxtLockedReason.Text = state == GateState.Checking ? "Đang kết nối máy chủ bản quyền, vui lòng chờ." : reason;
 
@@ -3754,6 +3771,25 @@ namespace MinNote
         private void BtnCopyMid_Click(object sender, RoutedEventArgs e)
         {
             try { Clipboard.SetText(RunLockedMid.Text); } catch (Exception ex) { Log($"Copy MID failed: {ex.Message}"); }
+        }
+
+        private void BtnRedeemLockedGiftKey_Click(object sender, RoutedEventArgs e)
+        {
+            string raw = TxtLockedGiftKey?.Text ?? string.Empty;
+            var (ok, message, updated) = SupabaseLicenseService.Instance.RedeemGiftTrialKey(raw);
+            if (TxtLockedGiftFeedback != null)
+            {
+                TxtLockedGiftFeedback.Text = message;
+                TxtLockedGiftFeedback.Foreground = new System.Windows.Media.SolidColorBrush(
+                    (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(ok ? "#10B981" : "#F59E0B"));
+                TxtLockedGiftFeedback.Visibility = Visibility.Visible;
+            }
+            if (ok)
+            {
+                if (TxtLockedGiftKey != null) TxtLockedGiftKey.Text = string.Empty;
+                OnLicense(updated);
+                _ = ShowWebToastAsync(message, "success");
+            }
         }
 
         private void BtnMindmapTop_Click(object sender, RoutedEventArgs e)
@@ -3794,12 +3830,12 @@ namespace MinNote
             if (e.Key == Key.V && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) == (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 e.Handled = true;
-                PromptPasteHtmlContent();
+                if (IsWhiteboardAllowed()) PromptPasteHtmlContent();
             }
             else if (e.Key == Key.F5)
             {
                 e.Handled = true;
-                PromptAndPresentHtmlFile();
+                if (IsWhiteboardAllowed()) PromptAndPresentHtmlFile();
             }
             else if (e.Key == Key.F11)
             {
@@ -3814,12 +3850,12 @@ namespace MinNote
             else if (e.Key == Key.Q && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
             {
                 e.Handled = true;
-                ExecuteScriptSafe("if (typeof toggleQuestionBankModal === 'function') toggleQuestionBankModal();");
+                if (IsWhiteboardAllowed()) ExecuteScriptSafe("if (typeof toggleQuestionBankModal === 'function') toggleQuestionBankModal();");
             }
             else if (e.Key == Key.M && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Alt)) == (ModifierKeys.Control | ModifierKeys.Alt))
             {
                 e.Handled = true;
-                ExecuteScriptSafe("if (typeof toggleMindMapStudio === 'function') toggleMindMapStudio();");
+                if (IsWhiteboardAllowed()) ExecuteScriptSafe("if (typeof toggleMindMapStudio === 'function') toggleMindMapStudio();");
             }
         }
     

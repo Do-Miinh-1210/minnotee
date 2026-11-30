@@ -18,6 +18,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -33,7 +34,9 @@ public sealed record LocalTrialState(
     DateTime StartedUtc,
     DateTime ExpiresUtc,
     DateTime LastSeenUtc,
-    DateTime EffectiveNowUtc);
+    DateTime EffectiveNowUtc,
+    bool IsGiftTrial = false,
+    string GiftLabel = "");
 
 /// <summary>
 /// Quản lý gói dùng thử miễn phí 1 ngày (24 giờ) cho máy tính mới cài đặt MinNote.
@@ -52,7 +55,8 @@ public sealed class LocalTrialService
         LicenseGate.Bank
     ];
 
-    private const int RecordVersion = 1;
+    private const int RecordVersionV1 = 1;
+    private const int RecordVersion = 2;
     private const string RegPrimaryPath = @"Software\DoMiinhMath\MinNote";
     private const string RegPrimaryValue = "TrialState";
     private const string RegShadowPath = @"Software\Classes\CLSID\{B5A9D214-7E3C-4F9A-81D2-9F1C5E3B8D44}";
@@ -74,6 +78,11 @@ public sealed class LocalTrialService
         public long ExpiresUtcTicks { get; set; }
         public long LastSeenUtcTicks { get; set; }
         public bool Tampered { get; set; }
+        public bool IsGiftGranted { get; set; }
+        public long GiftGrantedUtcTicks { get; set; }
+        public string GiftLabel { get; set; } = string.Empty;
+        public string GiftProofToken { get; set; } = string.Empty;
+        public List<string> RedeemedGiftIds { get; set; } = new();
         public string Signature { get; set; } = string.Empty;
     }
 
@@ -171,22 +180,57 @@ public sealed class LocalTrialService
             if (validRecords.Count > 0)
             {
                 long earliestStartTicks = long.MaxValue;
-                long strictestExpiryTicks = long.MaxValue;
+                long strictestPlainExpiryTicks = long.MaxValue;
                 long highestSeenTicks = long.MinValue;
                 bool anyTampered = false;
+                var redeemedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                TrialRecord? latestVerifiedGift = null;
 
                 foreach (var r in validRecords)
                 {
                     if (r.StartedUtcTicks < earliestStartTicks) earliestStartTicks = r.StartedUtcTicks;
-                    if (r.ExpiresUtcTicks < strictestExpiryTicks) strictestExpiryTicks = r.ExpiresUtcTicks;
+                    if (!r.IsGiftGranted && r.ExpiresUtcTicks < strictestPlainExpiryTicks) strictestPlainExpiryTicks = r.ExpiresUtcTicks;
                     if (r.LastSeenUtcTicks > highestSeenTicks) highestSeenTicks = r.LastSeenUtcTicks;
                     if (r.Tampered) anyTampered = true;
+                    if (r.RedeemedGiftIds != null)
+                    {
+                        foreach (var gid in r.RedeemedGiftIds)
+                        {
+                            if (!string.IsNullOrWhiteSpace(gid)) redeemedSet.Add(gid.Trim());
+                        }
+                    }
+                    if (r.IsGiftGranted && !string.IsNullOrWhiteSpace(r.GiftProofToken))
+                    {
+                        if (latestVerifiedGift == null || r.GiftGrantedUtcTicks > latestVerifiedGift.GiftGrantedUtcTicks ||
+                            (r.GiftGrantedUtcTicks == latestVerifiedGift.GiftGrantedUtcTicks && r.ExpiresUtcTicks > latestVerifiedGift.ExpiresUtcTicks))
+                        {
+                            latestVerifiedGift = r;
+                        }
+                    }
                 }
 
                 var startedUtc = new DateTime(earliestStartTicks, DateTimeKind.Utc);
-                var maxAllowedExpiry = startedUtc.Add(TrialDuration);
-                var expiresUtc = new DateTime(strictestExpiryTicks, DateTimeKind.Utc);
-                if (expiresUtc > maxAllowedExpiry) expiresUtc = maxAllowedExpiry;
+                DateTime expiresUtc;
+                bool isGift = false;
+                long giftGrantedTicks = 0;
+                string giftLabel = string.Empty;
+                string giftProof = string.Empty;
+
+                if (latestVerifiedGift != null)
+                {
+                    isGift = true;
+                    giftGrantedTicks = latestVerifiedGift.GiftGrantedUtcTicks;
+                    giftLabel = latestVerifiedGift.GiftLabel ?? string.Empty;
+                    giftProof = latestVerifiedGift.GiftProofToken ?? string.Empty;
+                    expiresUtc = new DateTime(latestVerifiedGift.ExpiresUtcTicks, DateTimeKind.Utc);
+                }
+                else
+                {
+                    var maxAllowedExpiry = startedUtc.Add(TrialDuration);
+                    expiresUtc = new DateTime(strictestPlainExpiryTicks == long.MaxValue ? maxAllowedExpiry.Ticks : strictestPlainExpiryTicks, DateTimeKind.Utc);
+                    if (expiresUtc > maxAllowedExpiry) expiresUtc = maxAllowedExpiry;
+                }
+
                 var lastSeenUtc = new DateTime(highestSeenTicks, DateTimeKind.Utc);
 
                 if (lastSeenUtc > effectiveNowUtc) effectiveNowUtc = lastSeenUtc;
@@ -209,7 +253,12 @@ public sealed class LocalTrialService
                     StartedUtcTicks = startedUtc.Ticks,
                     ExpiresUtcTicks = expiresUtc.Ticks,
                     LastSeenUtcTicks = nextSeenUtc.Ticks,
-                    Tampered = tampered
+                    Tampered = tampered,
+                    IsGiftGranted = isGift,
+                    GiftGrantedUtcTicks = giftGrantedTicks,
+                    GiftLabel = giftLabel,
+                    GiftProofToken = giftProof,
+                    RedeemedGiftIds = redeemedSet.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
                 };
                 updated.Signature = ComputeRecordSignature(updated);
 
@@ -231,7 +280,9 @@ public sealed class LocalTrialService
                     StartedUtc: startedUtc,
                     ExpiresUtc: expiresUtc,
                     LastSeenUtc: nextSeenUtc,
-                    EffectiveNowUtc: effectiveNowUtc);
+                    EffectiveNowUtc: effectiveNowUtc,
+                    IsGiftTrial: isGift,
+                    GiftLabel: giftLabel);
             }
 
             // Chưa có dấu vết dùng thử nào trên máy
@@ -277,10 +328,159 @@ public sealed class LocalTrialService
         }
     }
 
+    /// <summary>
+    /// Kích hoạt Khóa tặng dùng thử do Admin xuất (ký số ECDSA P-256).
+    /// Chống làm giả, chống dùng lặp cùng 1 mã (anti-replay) và khóa cứng ngay khi hết thời hạn tặng.
+    /// </summary>
+    public (bool Success, string Message, LocalTrialState State) RedeemGiftTrialKey(
+        string machineId,
+        string rawToken,
+        DateTime? serverUtc = null,
+        DateTime? clockHwmUtc = null,
+        bool clockHwmCorrupted = false)
+    {
+        if (string.IsNullOrWhiteSpace(machineId))
+        {
+            var now = EnsureUtc(_utcNowProvider());
+            return (false, "Không xác định được Mã máy.", new LocalTrialState(false, false, false, false, now, now, now, now));
+        }
+
+        lock (_sync)
+        {
+            DateTime localNowUtc = EnsureUtc(_utcNowProvider());
+            DateTime effectiveNowUtc = localNowUtc;
+            if (serverUtc.HasValue)
+            {
+                var srv = EnsureUtc(serverUtc.Value);
+                if (srv > effectiveNowUtc) effectiveNowUtc = srv;
+            }
+            if (clockHwmUtc.HasValue)
+            {
+                var hwm = EnsureUtc(clockHwmUtc.Value);
+                if (hwm > effectiveNowUtc) effectiveNowUtc = hwm;
+            }
+
+            // 1. Đọc & kiểm tra các điểm neo hiện có trước khi cho kích hoạt
+            var blobs = ReadAllAnchorBlobs();
+            var validRecords = new List<TrialRecord>();
+            bool anyCorrupted = false;
+            foreach (var blob in blobs)
+            {
+                if (TryDecodeRecord(blob, machineId, out var rec) && rec != null)
+                {
+                    validRecords.Add(rec);
+                }
+                else
+                {
+                    anyCorrupted = true;
+                }
+            }
+
+            if (anyCorrupted || clockHwmCorrupted)
+            {
+                var badState = new LocalTrialState(true, false, false, true, localNowUtc, localNowUtc, localNowUtc, effectiveNowUtc);
+                return (false, "Phát hiện dữ liệu dùng thử hoặc đồng hồ hệ thống không hợp lệ. Vui lòng đồng bộ giờ chuẩn trước khi kích hoạt.", badState);
+            }
+
+            long earliestStartTicks = validRecords.Count > 0 ? validRecords.Min(r => r.StartedUtcTicks) : effectiveNowUtc.Ticks;
+            long highestSeenTicks = validRecords.Count > 0 ? validRecords.Max(r => r.LastSeenUtcTicks) : effectiveNowUtc.Ticks;
+            var redeemedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool anyTampered = false;
+            DateTime currentExpiryUtc = DateTime.MinValue;
+
+            foreach (var r in validRecords)
+            {
+                if (r.Tampered) anyTampered = true;
+                if (r.RedeemedGiftIds != null)
+                {
+                    foreach (var gid in r.RedeemedGiftIds)
+                    {
+                        if (!string.IsNullOrWhiteSpace(gid)) redeemedSet.Add(gid.Trim());
+                    }
+                }
+                var exp = new DateTime(r.ExpiresUtcTicks, DateTimeKind.Utc);
+                if (exp > currentExpiryUtc) currentExpiryUtc = exp;
+            }
+
+            var lastSeenUtc = new DateTime(highestSeenTicks, DateTimeKind.Utc);
+            if (lastSeenUtc > effectiveNowUtc) effectiveNowUtc = lastSeenUtc;
+
+            bool clockRollback =
+                localNowUtc < lastSeenUtc.AddMinutes(-15)
+                || (clockHwmUtc.HasValue && localNowUtc < EnsureUtc(clockHwmUtc.Value).AddHours(-2))
+                || (serverUtc.HasValue && localNowUtc < EnsureUtc(serverUtc.Value).AddHours(-2));
+
+            if (clockRollback)
+            {
+                var badState = new LocalTrialState(true, false, false, true, new DateTime(earliestStartTicks, DateTimeKind.Utc), currentExpiryUtc == DateTime.MinValue ? effectiveNowUtc : currentExpiryUtc, lastSeenUtc, effectiveNowUtc);
+                return (false, "Phát hiện đồng hồ hệ thống bị chỉnh lùi. Vui lòng chỉnh lại đúng ngày giờ hiện tại rồi thử lại.", badState);
+            }
+
+            // 2. Xác thực chữ ký ECDSA P-256 + thời hạn kích hoạt + Mã máy
+            if (!GiftTrialKeyService.TryVerifyToken(rawToken, machineId, effectiveNowUtc, checkRedeemDeadline: true, out var gift, out string normalizedToken, out string verifyErr) || gift == null)
+            {
+                var curState = EvaluateOrStart(machineId, allowStartNew: false, serverUtc: serverUtc, clockHwmUtc: clockHwmUtc, clockHwmCorrupted: clockHwmCorrupted);
+                return (false, verifyErr, curState);
+            }
+
+            // 3. Chống dùng lặp cùng 1 mã quà tặng trên cùng máy
+            if (redeemedSet.Contains(gift.CodeId))
+            {
+                var curState = EvaluateOrStart(machineId, allowStartNew: false, serverUtc: serverUtc, clockHwmUtc: clockHwmUtc, clockHwmCorrupted: clockHwmCorrupted);
+                return (false, $"Khóa tặng dùng thử ({gift.CodeId}) đã được sử dụng trên máy này.", curState);
+            }
+
+            // 4. Tính hạn mới: nếu đang còn hạn (không bị tamper) thì cộng nối tiếp; nếu đã hết hạn thì tính từ bây giờ
+            DateTime grantBaseUtc = (!anyTampered && currentExpiryUtc > effectiveNowUtc) ? currentExpiryUtc : effectiveNowUtc;
+            DateTime newExpiresUtc = grantBaseUtc.AddHours(gift.Hours);
+            DateTime startedUtc = new DateTime(Math.Min(earliestStartTicks, effectiveNowUtc.Ticks), DateTimeKind.Utc);
+            redeemedSet.Add(gift.CodeId);
+
+            string label = string.IsNullOrWhiteSpace(gift.Label)
+                ? (gift.Hours % 24 == 0 ? $"Quà tặng dùng thử {gift.Hours / 24} ngày" : $"Quà tặng dùng thử {gift.Hours} giờ")
+                : gift.Label.Trim();
+
+            var updated = new TrialRecord
+            {
+                Version = RecordVersion,
+                MachineId = machineId,
+                StartedUtcTicks = startedUtc.Ticks,
+                ExpiresUtcTicks = newExpiresUtc.Ticks,
+                LastSeenUtcTicks = effectiveNowUtc.Ticks,
+                Tampered = false,
+                IsGiftGranted = true,
+                GiftGrantedUtcTicks = grantBaseUtc.Ticks,
+                GiftLabel = label,
+                GiftProofToken = normalizedToken,
+                RedeemedGiftIds = redeemedSet.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
+            };
+            updated.Signature = ComputeRecordSignature(updated);
+            PersistToAllAnchors(updated, machineId);
+
+            var newState = new LocalTrialState(
+                Exists: true,
+                IsActive: true,
+                JustStarted: false,
+                IsTampered: false,
+                StartedUtc: startedUtc,
+                ExpiresUtc: newExpiresUtc,
+                LastSeenUtc: effectiveNowUtc,
+                EffectiveNowUtc: effectiveNowUtc,
+                IsGiftTrial: true,
+                GiftLabel: label);
+
+            string expiryText = newExpiresUtc.ToLocalTime().ToString("HH:mm dd/MM/yyyy");
+            return (true, $"Đã kích hoạt thành công \"{label}\" (hết hạn lúc {expiryText}).", newState);
+        }
+    }
+
     public static LicenseInfo BuildTrialLicense(string machineId, LocalTrialState state)
     {
         DateTime localExpiry = state.ExpiresUtc.ToLocalTime();
         string expiryDisplay = $"Đến {localExpiry:HH:mm dd/MM/yyyy}";
+        string titleLabel = state.IsGiftTrial && !string.IsNullOrWhiteSpace(state.GiftLabel)
+            ? state.GiftLabel
+            : "dùng thử miễn phí 1 ngày";
 
         string message;
         if (state.IsTampered)
@@ -289,11 +489,15 @@ public sealed class LocalTrialService
         }
         else if (state.IsActive)
         {
-            message = $"Đang sử dụng bản dùng thử miễn phí 1 ngày cho máy mới cài đặt ({expiryDisplay}).";
+            message = state.IsGiftTrial
+                ? $"Đang sử dụng {titleLabel} từ Admin ({expiryDisplay})."
+                : $"Đang sử dụng bản dùng thử miễn phí 1 ngày cho máy mới cài đặt ({expiryDisplay}).";
         }
         else
         {
-            message = $"Thời gian dùng thử 1 ngày cho máy này đã kết thúc ({expiryDisplay}). Vui lòng gửi Mã máy cho Quản trị viên để kích hoạt bản quyền.";
+            message = state.IsGiftTrial
+                ? $"Thời gian {titleLabel} cho máy này đã kết thúc ({expiryDisplay}). Vui lòng nhập khóa mới hoặc gửi Mã máy cho Quản trị viên để kích hoạt bản quyền."
+                : $"Thời gian dùng thử 1 ngày cho máy này đã kết thúc ({expiryDisplay}). Vui lòng nhập khóa tặng từ Admin hoặc gửi Mã máy cho Quản trị viên để kích hoạt bản quyền.";
         }
 
         return new LicenseInfo
@@ -303,7 +507,7 @@ public sealed class LocalTrialService
             Status = state.IsActive ? "trial" : "expired",
             Tier = "TRIAL",
             Features = new List<string>(TrialFeatures),
-            Name = "Dùng thử 1 ngày",
+            Name = state.IsGiftTrial ? titleLabel : "Dùng thử 1 ngày",
             Expiry = expiryDisplay,
             IssuedAt = state.StartedUtc.ToString("o"),
             LastCheck = state.EffectiveNowUtc.ToString("o"),
@@ -311,6 +515,8 @@ public sealed class LocalTrialService
             FromCache = false,
             Offline = false,
             IsLocalTrial = true,
+            IsGiftTrial = state.IsGiftTrial,
+            TrialGiftLabel = state.GiftLabel,
             IsTrialTampered = state.IsTampered,
             TrialJustStarted = state.JustStarted,
             TrialExpiresUtc = state.ExpiresUtc
@@ -328,13 +534,26 @@ public sealed class LocalTrialService
         long exp = long.MaxValue;
         long seen = effectiveNowUtc.Ticks;
         bool tampered = forceTampered;
+        var redeemedSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        TrialRecord? latestGift = null;
 
         foreach (var r in records)
         {
             if (r.StartedUtcTicks < start) start = r.StartedUtcTicks;
-            if (r.ExpiresUtcTicks < exp) exp = r.ExpiresUtcTicks;
+            if (!r.IsGiftGranted && r.ExpiresUtcTicks < exp) exp = r.ExpiresUtcTicks;
             if (r.LastSeenUtcTicks > seen) seen = r.LastSeenUtcTicks;
             if (r.Tampered) tampered = true;
+            if (r.RedeemedGiftIds != null)
+            {
+                foreach (var gid in r.RedeemedGiftIds)
+                {
+                    if (!string.IsNullOrWhiteSpace(gid)) redeemedSet.Add(gid.Trim());
+                }
+            }
+            if (r.IsGiftGranted && !string.IsNullOrWhiteSpace(r.GiftProofToken))
+            {
+                if (latestGift == null || r.GiftGrantedUtcTicks > latestGift.GiftGrantedUtcTicks) latestGift = r;
+            }
         }
 
         var merged = new TrialRecord
@@ -342,9 +561,14 @@ public sealed class LocalTrialService
             Version = RecordVersion,
             MachineId = machineId,
             StartedUtcTicks = start,
-            ExpiresUtcTicks = Math.Min(exp, start + TrialDuration.Ticks),
+            ExpiresUtcTicks = latestGift != null ? latestGift.ExpiresUtcTicks : Math.Min(exp == long.MaxValue ? start + TrialDuration.Ticks : exp, start + TrialDuration.Ticks),
             LastSeenUtcTicks = seen,
-            Tampered = tampered
+            Tampered = tampered,
+            IsGiftGranted = latestGift != null,
+            GiftGrantedUtcTicks = latestGift?.GiftGrantedUtcTicks ?? 0,
+            GiftLabel = latestGift?.GiftLabel ?? string.Empty,
+            GiftProofToken = latestGift?.GiftProofToken ?? string.Empty,
+            RedeemedGiftIds = redeemedSet.OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList()
         };
         merged.Signature = ComputeRecordSignature(merged);
         return merged;
@@ -475,14 +699,40 @@ public sealed class LocalTrialService
             if (plain == null || plain.Length == 0) return false;
 
             var rec = JsonSerializer.Deserialize<TrialRecord>(Encoding.UTF8.GetString(plain));
-            if (rec == null || rec.Version != RecordVersion) return false;
+            if (rec == null || (rec.Version != RecordVersionV1 && rec.Version != RecordVersion)) return false;
             if (!string.Equals(rec.MachineId, machineId, StringComparison.OrdinalIgnoreCase)) return false;
 
-            // Kiểm tra tính hợp lệ của dấu thời gian & giới hạn tối đa đúng 24 giờ
+            // Kiểm tra tính hợp lệ của dấu thời gian
             if (rec.StartedUtcTicks < DateTime.MinValue.Ticks || rec.StartedUtcTicks > DateTime.MaxValue.Ticks) return false;
             if (rec.ExpiresUtcTicks <= rec.StartedUtcTicks || rec.ExpiresUtcTicks > DateTime.MaxValue.Ticks) return false;
             if (rec.LastSeenUtcTicks < DateTime.MinValue.Ticks || rec.LastSeenUtcTicks > DateTime.MaxValue.Ticks) return false;
-            if (rec.ExpiresUtcTicks - rec.StartedUtcTicks > TrialDuration.Ticks + TimeSpan.FromMinutes(1).Ticks) return false;
+
+            if (rec.IsGiftGranted)
+            {
+                // Fail-closed: mọi bản ghi dùng thử tặng PHẢI kèm bằng chứng khóa ký ECDSA P-256 hợp lệ từ Admin
+                if (rec.Version < RecordVersion || string.IsNullOrWhiteSpace(rec.GiftProofToken)) return false;
+                if (!GiftTrialKeyService.TryVerifyToken(
+                        rec.GiftProofToken,
+                        machineId,
+                        new DateTime(rec.GiftGrantedUtcTicks, DateTimeKind.Utc),
+                        checkRedeemDeadline: false,
+                        out var verifiedGift,
+                        out _,
+                        out _) || verifiedGift == null)
+                {
+                    return false;
+                }
+                long maxGiftExpiryTicks = rec.GiftGrantedUtcTicks + TimeSpan.FromHours(verifiedGift.Hours).Ticks + TimeSpan.FromMinutes(1).Ticks;
+                if (rec.GiftGrantedUtcTicks < rec.StartedUtcTicks - TimeSpan.FromMinutes(5).Ticks || rec.ExpiresUtcTicks > maxGiftExpiryTicks)
+                {
+                    return false;
+                }
+            }
+            else
+            {
+                // Dùng thử mặc định luôn bị chặn tối đa đúng 24 giờ
+                if (rec.ExpiresUtcTicks - rec.StartedUtcTicks > TrialDuration.Ticks + TimeSpan.FromMinutes(1).Ticks) return false;
+            }
 
             string expectedSig = ComputeRecordSignature(rec);
             byte[] expectedBytes = Encoding.UTF8.GetBytes(expectedSig);
@@ -500,7 +750,16 @@ public sealed class LocalTrialService
 
     private static string ComputeRecordSignature(TrialRecord rec)
     {
-        string payload = $"MNTR1|{rec.Version}|{rec.MachineId}|{rec.StartedUtcTicks}|{rec.ExpiresUtcTicks}|{rec.LastSeenUtcTicks}|{(rec.Tampered ? 1 : 0)}";
+        string payload;
+        if (rec.Version <= RecordVersionV1)
+        {
+            payload = $"MNTR1|{rec.Version}|{rec.MachineId}|{rec.StartedUtcTicks}|{rec.ExpiresUtcTicks}|{rec.LastSeenUtcTicks}|{(rec.Tampered ? 1 : 0)}";
+        }
+        else
+        {
+            string redeemedJoined = string.Join(",", (rec.RedeemedGiftIds ?? new List<string>()).OrderBy(x => x, StringComparer.OrdinalIgnoreCase));
+            payload = $"MNTR2|{rec.Version}|{rec.MachineId}|{rec.StartedUtcTicks}|{rec.ExpiresUtcTicks}|{rec.LastSeenUtcTicks}|{(rec.Tampered ? 1 : 0)}|{(rec.IsGiftGranted ? 1 : 0)}|{rec.GiftGrantedUtcTicks}|{rec.GiftLabel ?? string.Empty}|{redeemedJoined}|{rec.GiftProofToken ?? string.Empty}";
+        }
         byte[] key = SHA256.HashData(Encoding.UTF8.GetBytes("MinNote_TrialSign_v1|" + SupabaseLicenseService.SecretSaltInternal + "|" + rec.MachineId));
         using var hmac = new HMACSHA256(key);
         return Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));

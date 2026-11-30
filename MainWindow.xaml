@@ -157,6 +157,17 @@
                                 </TextBlock>
                             </DockPanel>
                         </Border>
+                        <Border Background="#17161D" CornerRadius="6" Padding="10,8" Margin="0,12,0,0" BorderBrush="#2E2C3A" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="Có khóa tặng dùng thử từ Admin (MNTRIAL-...):" Foreground="#C9C5D6" FontSize="11.5" Margin="0,0,0,6" />
+                                <DockPanel>
+                                    <ui:Button x:Name="BtnRedeemLockedGiftKey" DockPanel.Dock="Right" Content="Kích hoạt khóa"
+                                               Appearance="Secondary" Click="BtnRedeemLockedGiftKey_Click" Padding="10,4" Margin="6,0,0,0" />
+                                    <ui:TextBox x:Name="TxtLockedGiftKey" PlaceholderText="Dán khóa MNTRIAL-..." FontFamily="Consolas" FontSize="11.5" />
+                                </DockPanel>
+                                <TextBlock x:Name="TxtLockedGiftFeedback" FontSize="11" Foreground="#F59E0B" TextWrapping="Wrap" Margin="0,6,0,0" Visibility="Collapsed" />
+                            </StackPanel>
+                        </Border>
                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
                             <ui:Button x:Name="BtnRecheckLicense" Content="Kiểm tra lại" Appearance="Primary"
                                        Icon="{ui:SymbolIcon ArrowSync24}" Click="BtnRecheckLicense_Click" Margin="0,0,8,0" />
