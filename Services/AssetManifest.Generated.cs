@@ -26,9 +26,9 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-11-30T13:56:07.151Z";
-        public const int FileCount = 154;
-        public const string PakSha256 = "e8934f513f7d3edb2b8a3a2e5535dec64cd548ae36e62985abfd6131e963da6b";
+        public const string GeneratedUtc = "2026-11-30T15:10:44.264Z";
+        public const int FileCount = 135;
+        public const string PakSha256 = "3e49f163c2299e9eee296b9af0252dea6e95be3ed415220dae9d8e9690c76883";
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -50,7 +50,7 @@ namespace MinNote.Services
                 ["assets/default-lesson-chuong3.html"] = "8a2eed405dede059e908efad433846261761cccfcfca30ed7286f192debbbeb0",
                 ["assets/emf-vector-bridge.js"] = "c69329fd85da7eba91c3869c0f6d947db1e326853f3fc150d7f949650c07c1c1",
                 ["assets/index-BQ73TrLm.css"] = "855533d581be85bd453f24b5daab51f49b5a94e7307c0f0a9b33429826cb712b",
-                ["assets/index-CTbULhps.js"] = "afb43959cd96f2e5acf27c0cd5274cb00f99131ca4e4233e4d2180572ce47f86",
+                ["assets/index-CTbULhps.js"] = "aae969bc1a2afe8b2762c45c547ca7969dd397e29037b6fbe921c9515f595a6d",
                 ["assets/mea-mindmap.css"] = "a38a6d2bc7eed0c577eda5748127fc95dac41b2637516687c7cf9e769771c5c3",
                 ["assets/mea-mindmap.js"] = "c0893c04fb5764a05ee3065ddb43f810342c5a90d2397f212d778fa57a74f8aa",
                 ["assets/mea-question-card.css"] = "5d893e5006a3cc04e3873dd72f90b65da1df3f2ca122b2afce58e049ca95a974",
@@ -88,7 +88,6 @@ namespace MinNote.Services
                 ["assets/noteboard/math/board-style.js"] = "4e96edf70e41f167c8b3b10b16ea05376402ddb520b4160271a4ddb9ea01fd51",
                 ["assets/noteboard/math/calc-science-ui.js"] = "e04a26382bbdc0d074bd1188ddd06ac7b59b24f83e383f0a6a4c16fc2c9bd005",
                 ["assets/noteboard/math/calc-science.js"] = "b1eceae9751c78120a027a54ecef46e32efadf709d1037c8013d3b56e73eb210",
-                ["assets/noteboard/math/chem-units.js"] = "34a96bc6fb8387cbc6ffe3b4b54a79363f4ef9990df856513c7f03b6c1b10484",
                 ["assets/noteboard/math/emf.js"] = "15e6042bd4241421a7132a688f01ee375ee20eb696fe1b3de6ca3c1c2e1d44e3",
                 ["assets/noteboard/math/formula-ocr-client.js"] = "e1fbd9d97a20af801c5128d3d6c90a249863096c868559357a7ba1beb54627ad",
                 ["assets/noteboard/math/graph-frame.js"] = "0859bf2a7e994af2c77efb14465c06028ce6cce731740d3ebbc0b9c39f24af59",
@@ -109,24 +108,6 @@ namespace MinNote.Services
                 ["assets/noteboard/math/obj-props.js"] = "cc3f91a13c6f71c18e09e6c9aa115767603c849bfd702aba9131e2a75c11c0e5",
                 ["assets/noteboard/math/online-resources.js"] = "b503718cb094736d763762b702a763d1d570641228758c0c8e5594236023e2c6",
                 ["assets/noteboard/math/online-ui.js"] = "93131958c6db8ca073db155c7ca35d3325d3a5187f488051572fdacca21cf17f",
-                ["assets/noteboard/math/physics-catalog.js"] = "047f0da661befcca69404dc45dd300bb207a7252aa4f23c22765221c4ec10487",
-                ["assets/noteboard/math/physics-ui.js"] = "cdbe4198348dc6fd78bd56649b0a2186f10e8875896813d67c4fe6effa4eda4f",
-                ["assets/noteboard/math/physics/flat.js"] = "355d8e839ac2219c64ca9e498c055dd0624eed293baac956423e844884ce125b",
-                ["assets/noteboard/math/physics/loader.js"] = "7ac0a6238ccf5f247f31d1e0fa2219eeba392900807e5e4f7c4c79d361547b6e",
-                ["assets/noteboard/math/physics/player.css"] = "794dc63c9da46807ed8cff40aa6d752c63972a599ad839a82c2c69e9d3a9558e",
-                ["assets/noteboard/math/physics/player.html"] = "f51282e4651597c0f2d9f3981e6716afa84ffe10dc36cfe696fa70283848f2ef",
-                ["assets/noteboard/math/physics/space.js"] = "3e394a5faaace5e10e513fbf86db24bbffc3320243fa0f6564fbcf128560bc9c",
-                ["assets/noteboard/math/physics/standalone/co-hoc/dinh-luat-1-newton-quan-tinh-3d.html"] = "a5e716dee5f2bc570a0fc92c7dcd592c4750925d7e93c3bc8f9489e30fb9f224",
-                ["assets/noteboard/math/physics/standalone/co-hoc/mo-phong-dong-hoc-3d.html"] = "70e74a15c39194bf250f141f0485af90616b0521822309507f85a66a8e2d968a",
-                ["assets/noteboard/math/physics/standalone/dien-tu-hoc/bep-tu-cam-ung-3d.html"] = "049237d9f8fe4f55620e7b09dc570882b02aaea5bdc5bff2770b064f1e4198af",
-                ["assets/noteboard/math/physics/standalone/dien-tu-hoc/may-bien-ap-3d.html"] = "951b7e6d29f86a2244fdeb51f1a5f5747f2808dbcb0ee6da844234afd123b439",
-                ["assets/noteboard/math/physics/standalone/index.html"] = "2a965b308de3ac38751877eabc6326234676797e71f8c8b2315a227c4b3f11b5",
-                ["assets/noteboard/math/physics/standalone/nhiet-hoc/chuyen-dong-brown-3d.html"] = "52dae7deb99f5775406c76e435476ec3c985095f5c44e20d6df3fd35ffba7291",
-                ["assets/noteboard/math/physics/standalone/nhiet-hoc/dinh-luat-boyle-3d.html"] = "70e89a1f964fbc753aaf7b2dacbcd4e36ec66d8dcb79ec1421ba892ae9ad352b",
-                ["assets/noteboard/math/physics/standalone/nhiet-hoc/dong-co-hoi-nuoc-3d.html"] = "e7adf1de155760cebc18d9a6a1d41025ce25135720c6b6f0c4cadd5b720fb491",
-                ["assets/noteboard/math/physics/standalone/vat-li-hat-nhan/do-hut-khoi-he4-3d.html"] = "e2bd21a770ad8464d671665a14c63a8bc041f50edae6444f595555b24679707a",
-                ["assets/noteboard/math/physics/standalone/vat-li-hat-nhan/nha-may-dien-hat-nhan-3d.html"] = "27f9d3e2117ccd4655f04a8bd1e9641433868211a3e9e78329448b775b22dbd4",
-                ["assets/noteboard/math/physics/standalone/vat-li-hat-nhan/tan-xa-hat-alpha-3d.html"] = "f42fc03f0b83ae0a56dfe370774b13b8ecd043c5cab265f7264ce2de7246303b",
                 ["assets/noteboard/math/projector.js"] = "b84ca82ffbaa152ba5113bd677c4b79d18159f774cf9e69e96128510ab2fe318",
                 ["assets/noteboard/math/qrcode.min.js"] = "164fc2c1c9eaf0a03aa8dfdb855e82e41a5c6922fbad8bb3238116207e26bef7",
                 ["assets/noteboard/math/quick-word-terminal.js"] = "985bc985038574fb1e79b39486101ee39b3e6b8ab287ade657afb9df3788eb38",
@@ -162,8 +143,8 @@ namespace MinNote.Services
                 ["assets/screen-recorder-studio.css"] = "87b2013cfd9672a44cf7732d5be95088e60079c4f3249fbf59cb33b5741d2a3d",
                 ["assets/screen-recorder-studio.js"] = "1a35646748b8bb3b13da142708c41ac93556e545d87d8346120ae5faad919eab",
                 ["assets/ui-v2/icons-v2.js"] = "d994a2cea833cb30dc04ac59d7f2f99efd79e6461f3479897bd7e18f99b3b1c9",
-                ["assets/ui-v2/minnote-signature-ui.css"] = "71d0d86ab809133c0f6067cd7836686f63b3579ffdf0b61f57a03abc2233d59e",
-                ["assets/ui-v2/minnote-signature-ui.js"] = "7b540a5b2ea7e2ad0bba209adaf0ac3fbcf50096a9b8e1825d8c3b54399c46a6",
+                ["assets/ui-v2/minnote-signature-ui.css"] = "0878209438aebf754bc74c10a6e290bbfdb7a19887db32bcda46750c9526c668",
+                ["assets/ui-v2/minnote-signature-ui.js"] = "bc11c07205179769b5d88c2173a6062a39510021c24e0bc6db20c5e0a0d59ac3",
                 ["assets/ui-v2/minnote-ui-v2.css"] = "a72907b58f71b70d685df79201da5e3530bc7e7a6997b258d53947c58f36fc10",
                 ["assets/ui-v2/ui-switch.js"] = "9e55adcbb01bb10692dda78e1057389379662731e42183d7691fec622cd3227e",
                 ["assets/vinacal/index.html"] = "fc24ef2a6d8076fd95d785ea271769da99f50a6fc16a613889c40f0a49f5d2f9",
@@ -181,7 +162,7 @@ namespace MinNote.Services
                 ["geo-motion-replay.js"] = "413cebd1f308ea394526457573acc7e0228fdfe902826fa8201bd35f735efdb1",
                 ["geo-params-studio.css"] = "0aa9991d8f8153660f3c03d65a82c1847b34686a8f0464d071aeda2168fc0bfe",
                 ["geo-params-studio.js"] = "436aabe08e59767c182b9cea937009aaf342f5f95440769828fe4f77e1bcf3b1",
-                ["index.html"] = "dff7aea6d455a682bf7708df29cbe2b3694281a55ffbd4d259e0f878b46402ff",
+                ["index.html"] = "16ce8938ec2f4225055da17528f49037d984e01cf6cb07e1f3021563e186eee7",
                 ["katex.min.css"] = "4597f0d14fe81bdcf985a0a667e2cc16d4cae413f6f1f66b5bcd6f4f32bceb96",
                 ["katex.min.js"] = "e6bfe5deebd4c7ccd272055bab63bd3ab2c73b907b6e6a22d352740a81381fd4",
                 ["mathjax/tex-svg.js"] = "d4295dc33744836935c1399feece5159577b34c5c8ffb9f1c6324cd82e03a882",

@@ -826,7 +826,7 @@
     const NAV_META = [
       { id: '0', icon: '📄', fallback: 'Trang giấy & Khổ' },
       { id: '1', icon: '📐', fallback: 'Hình vẽ & Đường nét' },
-      { id: '2', icon: '🎛', fallback: 'Môn dạy & Con trỏ' }
+      { id: '2', icon: '🎛', fallback: 'Con trỏ & Bút viết' }
     ];
 
     const nav = document.createElement('aside');
@@ -838,7 +838,7 @@
         const h4 = sec.querySelector('h4');
         const label = idx === 0
           ? 'Trang giấy & Khổ'
-          : (idx === 1 ? 'Hình vẽ & Nét mặc định' : (idx === 2 ? 'Môn dạy & Con trỏ' : (h4 ? h4.textContent.trim() : meta.fallback)));
+          : (idx === 1 ? 'Hình vẽ & Nét mặc định' : (idx === 2 ? 'Con trỏ & Bút viết' : (h4 ? h4.textContent.trim() : meta.fallback)));
         return '<button type="button" class="mn-set-nav-btn' + (idx === 0 ? ' active' : '') + '" data-mn-set-go="' + idx + '">' +
           '<span>' + meta.icon + '</span><span>' + label + '</span>' +
         '</button>';
@@ -904,6 +904,87 @@
   };
 
   // --------------------------------------------------------------------------
+  // 5. MinNote Signature Math Studio Library (.library)
+  // React-safe enhancement: adds Grid/List switcher + Quick "+ Sổ mới" CTA
+  // without reparenting or mutating any React-owned children.
+  // --------------------------------------------------------------------------
+  const LIB_VIEW_KEY = 'minnote_lib_view_mode';
+
+  function getSavedLibView() {
+    try {
+      const v = localStorage.getItem(LIB_VIEW_KEY);
+      return v === 'list' ? 'list' : 'grid';
+    } catch (_) {
+      return 'grid';
+    }
+  }
+
+  function enhanceLibraryView(lib) {
+    if (!lib) return;
+    if (!lib.classList.contains('mn-lib-studio')) {
+      lib.classList.add('mn-lib-studio');
+    }
+    const mode = lib.getAttribute('data-mn-lib-view') || getSavedLibView();
+    if (lib.getAttribute('data-mn-lib-view') !== mode) {
+      lib.setAttribute('data-mn-lib-view', mode);
+    }
+
+    const head = lib.querySelector(':scope > .lib-head');
+    if (head && !head.querySelector('.mn-lib-head-tools')) {
+      const tools = document.createElement('div');
+      tools.className = 'mn-lib-head-tools';
+      tools.innerHTML =
+        '<div class="mn-lib-view-seg" role="group" aria-label="Chế độ hiển thị thư viện">' +
+          '<button type="button" class="mn-lib-vbtn" data-view="grid" title="Xem dạng lưới">' +
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<rect x="3" y="3" width="7" height="7" rx="1.5"></rect><rect x="14" y="3" width="7" height="7" rx="1.5"></rect>' +
+              '<rect x="3" y="14" width="7" height="7" rx="1.5"></rect><rect x="14" y="14" width="7" height="7" rx="1.5"></rect>' +
+            '</svg>' +
+          '</button>' +
+          '<button type="button" class="mn-lib-vbtn" data-view="list" title="Xem dạng danh sách">' +
+            '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+              '<line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line>' +
+              '<circle cx="4" cy="6" r="1"></circle><circle cx="4" cy="12" r="1"></circle><circle cx="4" cy="18" r="1"></circle>' +
+            '</svg>' +
+          '</button>' +
+        '</div>' +
+        '<button type="button" class="mn-lib-quick-new" title="Tạo sổ bài giảng Toán mới">' +
+          '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">' +
+            '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>' +
+          '</svg>' +
+          '<span>Sổ mới</span>' +
+        '</button>';
+
+      function syncViewBtns(activeView) {
+        tools.querySelectorAll('.mn-lib-vbtn').forEach(function (btn) {
+          const on = btn.getAttribute('data-view') === activeView;
+          btn.classList.toggle('active', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+      }
+      syncViewBtns(mode);
+
+      tools.addEventListener('click', function (ev) {
+        const vbtn = ev.target.closest('.mn-lib-vbtn');
+        if (vbtn) {
+          const next = vbtn.getAttribute('data-view') === 'list' ? 'list' : 'grid';
+          lib.setAttribute('data-mn-lib-view', next);
+          try { localStorage.setItem(LIB_VIEW_KEY, next); } catch (_) {}
+          syncViewBtns(next);
+          return;
+        }
+        const nbtn = ev.target.closest('.mn-lib-quick-new');
+        if (nbtn) {
+          const nativeNew = lib.querySelector('.lib-card.lib-new');
+          if (nativeNew) nativeNew.click();
+        }
+      });
+
+      head.appendChild(tools);
+    }
+  }
+
+  // --------------------------------------------------------------------------
   // Lightweight MutationObserver (batched via microtask/rAF)
   // --------------------------------------------------------------------------
   let scheduled = false;
@@ -914,6 +995,9 @@
 
     const sd = document.querySelector('.dialog.settings');
     if (sd) enhanceSettingsDialog(sd);
+
+    const lib = document.querySelector('.library');
+    if (lib) enhanceLibraryView(lib);
 
     document.querySelectorAll('.dropdown-menu.columns').forEach(enhanceStudioPopover);
     document.querySelectorAll('.dropdown-menu').forEach(enhanceOtherPopovers);
@@ -928,7 +1012,7 @@
           const added = records[i].addedNodes;
           for (let j = 0; j < added.length; j++) {
             const n = added[j];
-            if (n && n.nodeType === 1 && (n.classList.contains('dialog') || n.classList.contains('dropdown-menu') || n.classList.contains('selection-bar') || (n.querySelector && n.querySelector('.dialog, .dropdown-menu')))) {
+            if (n && n.nodeType === 1 && (n.classList.contains('dialog') || n.classList.contains('library') || n.classList.contains('dropdown-menu') || n.classList.contains('selection-bar') || (n.querySelector && n.querySelector('.dialog, .library, .dropdown-menu')))) {
               relevant = true;
               break;
             }

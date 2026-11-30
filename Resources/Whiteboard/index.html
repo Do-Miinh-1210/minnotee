@@ -203,7 +203,6 @@
     <script src="./assets/noteboard/math/spatial.js" defer></script>
     <script src="./assets/noteboard/math/graph-frame.js" defer></script>
     <script src="./assets/noteboard/math/smart-render.js" defer></script>
-    <script src="./assets/noteboard/math/chem-units.js" defer></script>
     <script src="./assets/noteboard/math/shape-assist.js" defer></script>
     <script src="./assets/noteboard/math/wmf.js" defer></script>
     <script src="./assets/noteboard/math/emf.js" defer></script>
@@ -741,9 +740,6 @@
         } else if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
           e.preventDefault();
           if (typeof window.openNBVariationModal === 'function') window.openNBVariationModal();
-        } else if ((e.ctrlKey || e.metaKey) && e.altKey && (e.key === 'h' || e.key === 'H')) {
-          e.preventDefault();
-          if (typeof window.openNBChemModal === 'function') window.openNBChemModal();
         }
       });
 
@@ -857,30 +853,9 @@
         const oldS = document.getElementById('tb-btn-spatial');
         if (oldS) oldS.remove();
 
-        // 5. Nút Cân bằng Hóa học (Ctrl + H)
-        if (!document.getElementById('tb-btn-chem')) {
-          const btnC = document.createElement('button');
-          btnC.id = 'tb-btn-chem';
-          btnC.className = 'tb';
-          btnC.title = 'Cân bằng phản ứng Hóa học (Ctrl + Alt + H)';
-          btnC.setAttribute('aria-label', 'Hóa học');
-          btnC.innerHTML = `
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M10 2v7.527a2 2 0 0 1-.211.896L4.72 20.55a1 1 0 0 0 .9 1.45h12.76a1 1 0 0 0 .9-1.45l-5.069-10.127A2 2 0 0 1 14 9.527V2"></path>
-              <path d="M8.5 2h7"></path>
-              <path d="M7 16h10"></path>
-            </svg>
-            <span>Hóa</span>
-          `;
-          btnC.onclick = function(e) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (typeof window.openNBChemModal === 'function') window.openNBChemModal();
-          };
-          targetGroup.appendChild(btnC);
-        } else {
-          document.getElementById('tb-btn-chem').removeAttribute('style');
-        }
+        // 5. Đã tạm tách công cụ Hóa học / Vật lí / Sinh học (lưu tại archive/subjects-pack/) để tập trung cho Toán
+        const oldC = document.getElementById('tb-btn-chem');
+        if (oldC) oldC.remove();
 
         // Vạch phân cách tinh tế giữa nhóm công cụ học tập và nhóm dữ liệu/tài liệu
         if (!document.getElementById('tb-sep-extra-1')) {

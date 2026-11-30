@@ -54,4 +54,7 @@ supabase/
 scripts/deploy_supabase_sec22.ps1
 docs/SECURITY_ARCHITECTURE_PLAN.md
 
+# Temporarily archived multi-subject modules (Physics, Chemistry, Biology — saved for future reuse)
+archive/
+
 

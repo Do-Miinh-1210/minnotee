@@ -6606,6 +6606,849 @@ html.dark .selection-bar .sel-mbadge.off {
   margin-left: 0 !important;
 }
 
+/* ============================================================================
+   MINNOTE SIGNATURE MATH STUDIO LIBRARY (.library)
+   Modern Cobalt & Slate Atelier layout — Light + Dark + Grid/List + Mobile
+   ============================================================================ */
+html[data-ui="v2"] .library {
+  background-color: #f3f6fc !important;
+  background-image: radial-gradient(rgba(148, 163, 184, 0.34) 1px, transparent 1px) !important;
+  background-size: 22px 22px !important;
+  font-family: var(--v2-font) !important;
+  color: #0f172a !important;
+}
+
+/* --- Top Studio Header --- */
+html[data-ui="v2"] .library .lib-head {
+  height: 68px !important;
+  padding: 0 24px !important;
+  gap: 14px !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(16px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(150%) !important;
+  border-bottom: 1px solid #e2e8f0 !important;
+  box-shadow: 0 4px 20px -12px rgba(15, 23, 42, 0.14) !important;
+  z-index: 8;
+}
+
+html[data-ui="v2"] .library .lib-back {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 15px 0 11px !important;
+  border-radius: 12px !important;
+  background: #f8fafc !important;
+  border: 1px solid #dbe3ee !important;
+  color: #1e293b !important;
+  font-size: 13.5px !important;
+  font-weight: 600 !important;
+  gap: 6px !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease !important;
+}
+html[data-ui="v2"] .library .lib-back .lib-back-arrow {
+  font-size: 20px !important;
+  line-height: 1 !important;
+  color: #2563eb !important;
+  transition: transform 0.15s ease, color 0.15s ease !important;
+}
+html[data-ui="v2"] .library .lib-back:hover {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html[data-ui="v2"] .library .lib-back:hover .lib-back-arrow {
+  transform: translateX(-2px);
+  color: #1d4ed8 !important;
+}
+
+html[data-ui="v2"] .library .lib-head h2 {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 0 !important;
+  font-size: 19px !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.02em !important;
+  color: #0f172a !important;
+  white-space: nowrap !important;
+  flex-shrink: 0 !important;
+}
+html[data-ui="v2"] .library .lib-head h2::before {
+  content: "";
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  box-shadow: 0 6px 14px -5px rgba(37, 99, 235, 0.55);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 19.5A2.5 2.5 0 0 1 6.5 17H20'/%3E%3Cpath d='M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z'/%3E%3C/svg%3E"),
+    linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 16px 16px, 100% 100%;
+}
+html[data-ui="v2"] .library .lib-head h2::after {
+  content: "TOÁN HỌC";
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+}
+
+html[data-ui="v2"] .library .lib-search {
+  margin-left: auto !important;
+  width: 320px !important;
+  max-width: 36vw !important;
+  height: 40px !important;
+  padding: 0 14px 0 38px !important;
+  border-radius: 12px !important;
+  border: 1px solid #dbe3ee !important;
+  background-color: #f8fafc !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.1' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cline x1='21' y1='21' x2='16.65' y2='16.65'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: 13px center !important;
+  background-size: 15px 15px !important;
+  color: #0f172a !important;
+  font-size: 13.5px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease !important;
+}
+html[data-ui="v2"] .library .lib-search:focus {
+  background-color: #ffffff !important;
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3.5px rgba(37, 99, 235, 0.15) !important;
+}
+
+/* Header right tools: View switcher + Quick New CTA */
+html[data-ui="v2"] .mn-lib-head-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+html[data-ui="v2"] .mn-lib-view-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 11px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+html[data-ui="v2"] .mn-lib-vbtn {
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+html[data-ui="v2"] .mn-lib-vbtn:hover {
+  color: #1e293b;
+}
+html[data-ui="v2"] .mn-lib-vbtn.active {
+  background: #ffffff;
+  color: #2563eb;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+html[data-ui="v2"] .mn-lib-quick-new {
+  height: 40px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 8px 18px -6px rgba(37, 99, 235, 0.55);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+}
+html[data-ui="v2"] .mn-lib-quick-new:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+  box-shadow: 0 10px 22px -6px rgba(37, 99, 235, 0.65);
+}
+html[data-ui="v2"] .mn-lib-quick-new:active {
+  transform: translateY(0);
+}
+
+/* --- Left Workspace Sidebar Rail --- */
+html[data-ui="v2"] .library .lib-side {
+  width: 268px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 4px !important;
+  padding: 18px 14px 16px !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  border-right: 1px solid #e2e8f0 !important;
+  box-shadow: 4px 0 22px -16px rgba(15, 23, 42, 0.12) !important;
+}
+html[data-ui="v2"] .library .lib-side-head {
+  margin: 18px 10px 6px !important;
+  font-size: 11px !important;
+  font-weight: 750 !important;
+  letter-spacing: 0.09em !important;
+  color: #94a3b8 !important;
+}
+html[data-ui="v2"] .library .lib-shelf {
+  min-height: 42px !important;
+  padding: 8px 12px !important;
+  border-radius: 12px !important;
+  font-size: 13.5px !important;
+  font-weight: 550 !important;
+  color: #334155 !important;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease !important;
+}
+html[data-ui="v2"] .library .lib-shelf svg {
+  width: 18px !important;
+  height: 18px !important;
+  color: #64748b !important;
+}
+html[data-ui="v2"] .library .lib-shelf:hover {
+  background: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+html[data-ui="v2"] .library .lib-shelf.on {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  font-weight: 650 !important;
+  box-shadow: 0 8px 20px -8px rgba(37, 99, 235, 0.62) !important;
+}
+html[data-ui="v2"] .library .lib-shelf.on svg {
+  color: #ffffff !important;
+}
+html[data-ui="v2"] .library .lib-count {
+  min-width: 24px !important;
+  padding: 2px 8px !important;
+  border-radius: 999px !important;
+  font-size: 11.5px !important;
+  font-weight: 700 !important;
+  background: #e2e8f0 !important;
+  color: #475569 !important;
+}
+html[data-ui="v2"] .library .lib-shelf.on .lib-count {
+  background: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+html[data-ui="v2"] .library .lib-shelf.lib-add {
+  margin-top: 8px !important;
+  border: 1.5px dashed #93c5fd !important;
+  background: rgba(239, 246, 255, 0.65) !important;
+  color: #1d4ed8 !important;
+  font-weight: 650 !important;
+}
+html[data-ui="v2"] .library .lib-shelf.lib-add svg {
+  color: #2563eb !important;
+}
+html[data-ui="v2"] .library .lib-shelf.lib-add:hover {
+  background: #dbeafe !important;
+  border-color: #3b82f6 !important;
+}
+html[data-ui="v2"] .library .lib-start {
+  margin-top: auto !important;
+  padding: 12px 13px !important;
+  border-radius: 13px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #f8fafc !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 550 !important;
+  color: #475569 !important;
+  cursor: pointer !important;
+  transition: border-color 0.15s ease, background 0.15s ease !important;
+}
+html[data-ui="v2"] .library .lib-start:hover {
+  border-color: #bfdbfe !important;
+  background: #eff6ff !important;
+  color: #1e3a8a !important;
+}
+html[data-ui="v2"] .library .lib-start input {
+  width: 16px !important;
+  height: 16px !important;
+  accent-color: #2563eb !important;
+  cursor: pointer;
+}
+
+/* --- Main Workspace Area --- */
+html[data-ui="v2"] .library .lib-main {
+  background: transparent !important;
+  padding: 26px 34px 52px !important;
+}
+html[data-ui="v2"] .library .lib-main-head {
+  align-items: center !important;
+  gap: 12px !important;
+  margin-bottom: 24px !important;
+  padding-bottom: 16px !important;
+  border-bottom: 1px solid rgba(203, 213, 225, 0.7) !important;
+}
+html[data-ui="v2"] .library .lib-main-head h3 {
+  font-size: 25px !important;
+  font-weight: 750 !important;
+  letter-spacing: -0.025em !important;
+  color: #0f172a !important;
+}
+html[data-ui="v2"] .library .lib-sub {
+  display: inline-flex !important;
+  align-items: center !important;
+  padding: 3px 10px !important;
+  border-radius: 999px !important;
+  background: #ffffff !important;
+  border: 1px solid #dbe3ee !important;
+  color: #475569 !important;
+  font-size: 12px !important;
+  font-weight: 650 !important;
+}
+html[data-ui="v2"] .library .lib-actions button {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 13px !important;
+  border-radius: 10px !important;
+  border: 1px solid #dbe3ee !important;
+  background: #ffffff !important;
+  color: #334155 !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04) !important;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease !important;
+}
+html[data-ui="v2"] .library .lib-actions button:hover:not(:disabled) {
+  background: #eff6ff !important;
+  border-color: #93c5fd !important;
+  color: #1d4ed8 !important;
+}
+html[data-ui="v2"] .library .lib-actions button.danger {
+  color: #dc2626 !important;
+  border-color: #fecaca !important;
+  background: #fff5f5 !important;
+}
+html[data-ui="v2"] .library .lib-actions button.danger:hover:not(:disabled) {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+/* Multi-select Bar */
+html[data-ui="v2"] .library .lib-pick-bar {
+  background: rgba(239, 246, 255, 0.96) !important;
+  backdrop-filter: blur(12px) !important;
+  border: 1px solid #93c5fd !important;
+  border-radius: 14px !important;
+  padding: 11px 16px !important;
+  box-shadow: 0 10px 24px -10px rgba(37, 99, 235, 0.24) !important;
+}
+html[data-ui="v2"] .library .lib-pick-count {
+  color: #1d4ed8 !important;
+  font-weight: 700 !important;
+}
+html[data-ui="v2"] .library .lib-actions button.lib-pick-done {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+  border-color: #2563eb !important;
+  color: #ffffff !important;
+}
+
+/* --- Elevated Studio Notebook Cards (Grid Mode) --- */
+html[data-ui="v2"] .library .lib-grid {
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)) !important;
+  gap: 22px !important;
+}
+html[data-ui="v2"] .library .lib-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 18px !important;
+  padding: 10px 10px 13px !important;
+  gap: 10px !important;
+  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.03), 0 10px 24px -14px rgba(15, 23, 42, 0.14) !important;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, border-color 0.18s ease !important;
+}
+html[data-ui="v2"] .library .lib-card:hover {
+  transform: translateY(-4px) !important;
+  border-color: #93c5fd !important;
+  box-shadow: 0 6px 14px rgba(37, 99, 235, 0.08), 0 18px 36px -14px rgba(15, 23, 42, 0.2) !important;
+}
+html[data-ui="v2"] .library .lib-card.open {
+  border: 1.5px solid #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12), 0 12px 26px -12px rgba(37, 99, 235, 0.28) !important;
+}
+html[data-ui="v2"] .library .lib-card.picked {
+  border: 2px solid #2563eb !important;
+  box-shadow: 0 0 0 4px rgba(37, 99, 235, 0.18) !important;
+}
+
+/* Thumbnail frame inside card */
+html[data-ui="v2"] .library .lib-thumb {
+  aspect-ratio: 1 / 1.28 !important;
+  border-radius: 12px !important;
+  border: 1px solid #e2e8f0 !important;
+  background: #ffffff !important;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.6) !important;
+  transform: none !important;
+}
+html[data-ui="v2"] .library .lib-card:hover .lib-thumb {
+  transform: none !important;
+  box-shadow: none !important;
+}
+html[data-ui="v2"] .library .lib-card.open .lib-thumb,
+html[data-ui="v2"] .library .lib-card.picked .lib-thumb {
+  box-shadow: none !important;
+}
+html[data-ui="v2"] .library .lib-thumb::before {
+  width: 6px !important;
+  background: linear-gradient(90deg, rgba(37, 99, 235, 0.12), rgba(15, 23, 42, 0.03), transparent) !important;
+}
+html[data-ui="v2"] .library .lib-thumb img {
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html[data-ui="v2"] .library .lib-card:hover .lib-thumb img {
+  transform: scale(1.025) !important;
+}
+
+/* Open badge pill */
+html[data-ui="v2"] .library .lib-open-tag {
+  top: 8px !important;
+  right: 8px !important;
+  padding: 4px 9px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+  color: #ffffff !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  letter-spacing: 0.01em !important;
+  box-shadow: 0 4px 12px -2px rgba(37, 99, 235, 0.55) !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 5px !important;
+}
+html[data-ui="v2"] .library .lib-open-tag::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #6ee7b7;
+  box-shadow: 0 0 0 2px rgba(110, 231, 183, 0.35);
+}
+
+/* Delete button: subtle on hover so thumbnails stay clean */
+html[data-ui="v2"] .library .lib-del {
+  left: 16px !important;
+  top: 16px !important;
+  width: 32px !important;
+  height: 32px !important;
+  border-radius: 10px !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(8px) !important;
+  color: #64748b !important;
+  opacity: 0;
+  transform: scale(0.92) !important;
+  transition: opacity 0.16s ease, transform 0.16s ease, background 0.14s ease, color 0.14s ease, border-color 0.14s ease !important;
+}
+html[data-ui="v2"] .library .lib-card:hover .lib-del,
+html[data-ui="v2"] .library .lib-card:focus-within .lib-del,
+html[data-ui="v2"] .mobile .library .lib-del {
+  opacity: 1 !important;
+  transform: scale(1) !important;
+}
+html[data-ui="v2"] .library .lib-del:hover {
+  background: #ef4444 !important;
+  border-color: #ef4444 !important;
+  color: #ffffff !important;
+}
+
+/* Card footer */
+html[data-ui="v2"] .library .lib-card-foot {
+  padding: 2px 4px 0 !important;
+  align-items: center !important;
+}
+html[data-ui="v2"] .library .lib-card-name {
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  line-height: 1.32 !important;
+}
+html[data-ui="v2"] .library .lib-card-date {
+  font-size: 12px !important;
+  font-weight: 500 !important;
+  color: #64748b !important;
+}
+html[data-ui="v2"] .library .lib-more {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 9px !important;
+  color: #64748b !important;
+}
+html[data-ui="v2"] .library .lib-more:hover {
+  background: #eff6ff !important;
+  color: #2563eb !important;
+}
+
+/* "+ Sổ mới" Hero Creation Card */
+html[data-ui="v2"] .library .lib-card.lib-new {
+  background: linear-gradient(180deg, rgba(248, 251, 255, 0.92) 0%, rgba(239, 246, 255, 0.85) 100%) !important;
+  border: 2px dashed #93c5fd !important;
+  box-shadow: none !important;
+  align-items: stretch !important;
+  justify-content: space-between !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new:hover {
+  border-color: #2563eb !important;
+  background: linear-gradient(180deg, #eff6ff 0%, #dbeafe 100%) !important;
+  box-shadow: 0 12px 26px -14px rgba(37, 99, 235, 0.42) !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new .lib-thumb {
+  border: none !important;
+  background: transparent !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new .lib-thumb svg {
+  width: 54px !important;
+  height: 54px !important;
+  padding: 13px !important;
+  border-radius: 16px !important;
+  background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%) !important;
+  color: #ffffff !important;
+  box-shadow: 0 10px 22px -6px rgba(37, 99, 235, 0.55) !important;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new:hover .lib-thumb svg {
+  transform: scale(1.08) rotate(90deg) !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new .lib-card-name {
+  text-align: center !important;
+  color: #1d4ed8 !important;
+  font-size: 14.5px !important;
+  font-weight: 700 !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-new::after {
+  content: "Tạo sổ giảng Toán mới";
+  display: block;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+  margin-top: -6px;
+}
+
+/* Subfolder Card */
+html[data-ui="v2"] .library .lib-card.lib-subfolder {
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafc 100%) !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-subfolder .lib-thumb {
+  background: #f1f5f9 !important;
+  border-color: #e2e8f0 !important;
+}
+html[data-ui="v2"] .library .lib-card.lib-subfolder .lib-thumb svg {
+  width: 52px !important;
+  height: 52px !important;
+}
+
+/* Context Menu & Color Popover */
+html[data-ui="v2"] .library .lib-menu {
+  border-radius: 14px !important;
+  border: 1px solid #dbe3ee !important;
+  padding: 6px !important;
+  background: rgba(255, 255, 255, 0.98) !important;
+  backdrop-filter: blur(14px) !important;
+  box-shadow: 0 18px 40px -12px rgba(15, 23, 42, 0.25) !important;
+}
+html[data-ui="v2"] .library .lib-menu button {
+  border-radius: 9px !important;
+  font-size: 13px !important;
+  font-weight: 550 !important;
+  color: #1e293b !important;
+}
+html[data-ui="v2"] .library .lib-menu button:hover {
+  background: #eff6ff !important;
+  color: #1d4ed8 !important;
+}
+html[data-ui="v2"] .library .lib-menu button.danger:hover {
+  background: #fef2f2 !important;
+  color: #dc2626 !important;
+}
+
+/* --- Compact List View ([data-mn-lib-view="list"]) --- */
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-grid {
+  grid-template-columns: 1fr !important;
+  gap: 10px !important;
+  max-width: 980px;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card {
+  flex-direction: row !important;
+  align-items: center !important;
+  padding: 10px 14px !important;
+  border-radius: 14px !important;
+  gap: 16px !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card:hover {
+  transform: translateX(3px) !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-thumb {
+  width: 54px !important;
+  height: 66px !important;
+  aspect-ratio: auto !important;
+  flex-shrink: 0 !important;
+  border-radius: 9px !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-open-tag {
+  position: static !important;
+  display: none !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card.open .lib-card-name::after {
+  content: "Đang mở";
+  margin-left: 8px;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  vertical-align: middle;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card-foot {
+  flex: 1 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-del {
+  position: static !important;
+  order: 3;
+  opacity: 0.72 !important;
+  transform: none !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card.lib-new {
+  justify-content: flex-start !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card.lib-new .lib-thumb svg {
+  width: 42px !important;
+  height: 42px !important;
+  padding: 9px !important;
+  border-radius: 12px !important;
+}
+html[data-ui="v2"] .library[data-mn-lib-view="list"] .lib-card.lib-new::after {
+  margin-top: 0 !important;
+  margin-left: auto !important;
+}
+
+/* --- Dark Mode Studio Library --- */
+html[data-ui="v2"].dark .library {
+  background-color: #0b1120 !important;
+  background-image: radial-gradient(rgba(51, 65, 85, 0.55) 1px, transparent 1px) !important;
+  color: #f1f5f9 !important;
+}
+html[data-ui="v2"].dark .library .lib-head {
+  background: rgba(15, 23, 42, 0.92) !important;
+  border-bottom-color: #1e293b !important;
+}
+html[data-ui="v2"].dark .library .lib-head h2 {
+  color: #f8fafc !important;
+}
+html[data-ui="v2"].dark .library .lib-head h2::after {
+  background: rgba(37, 99, 235, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-back {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+html[data-ui="v2"].dark .library .lib-back:hover {
+  background: rgba(37, 99, 235, 0.22) !important;
+  border-color: #3b82f6 !important;
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-search {
+  background-color: #1e293b !important;
+  border-color: #334155 !important;
+  color: #f8fafc !important;
+}
+html[data-ui="v2"].dark .library .lib-search:focus {
+  background-color: #0f172a !important;
+  border-color: #3b82f6 !important;
+}
+html[data-ui="v2"].dark .mn-lib-view-seg {
+  background: #1e293b;
+  border-color: #334155;
+}
+html[data-ui="v2"].dark .mn-lib-vbtn {
+  color: #94a3b8;
+}
+html[data-ui="v2"].dark .mn-lib-vbtn.active {
+  background: #0f172a;
+  color: #60a5fa;
+}
+html[data-ui="v2"].dark .library .lib-side {
+  background: rgba(15, 23, 42, 0.94) !important;
+  border-right-color: #1e293b !important;
+}
+html[data-ui="v2"].dark .library .lib-shelf {
+  color: #cbd5e1 !important;
+}
+html[data-ui="v2"].dark .library .lib-shelf:hover {
+  background: #1e293b !important;
+  color: #ffffff !important;
+}
+html[data-ui="v2"].dark .library .lib-count {
+  background: #1e293b !important;
+  color: #94a3b8 !important;
+}
+html[data-ui="v2"].dark .library .lib-shelf.lib-add {
+  background: rgba(37, 99, 235, 0.14) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-start {
+  background: #111827 !important;
+  border-color: #1e293b !important;
+  color: #cbd5e1 !important;
+}
+html[data-ui="v2"].dark .library .lib-main-head {
+  border-bottom-color: rgba(51, 65, 85, 0.7) !important;
+}
+html[data-ui="v2"].dark .library .lib-main-head h3 {
+  color: #f8fafc !important;
+}
+html[data-ui="v2"].dark .library .lib-sub {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
+}
+html[data-ui="v2"].dark .library .lib-actions button {
+  background: #1e293b !important;
+  border-color: #334155 !important;
+  color: #e2e8f0 !important;
+}
+html[data-ui="v2"].dark .library .lib-actions button:hover:not(:disabled) {
+  background: rgba(37, 99, 235, 0.22) !important;
+  border-color: #3b82f6 !important;
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-pick-bar {
+  background: rgba(30, 41, 59, 0.96) !important;
+  border-color: #3b82f6 !important;
+}
+html[data-ui="v2"].dark .library .lib-pick-count {
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-card {
+  background: #111827 !important;
+  border-color: #1e293b !important;
+  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.55) !important;
+}
+html[data-ui="v2"].dark .library .lib-card:hover {
+  border-color: #3b82f6 !important;
+}
+html[data-ui="v2"].dark .library .lib-thumb {
+  background: #0f172a !important;
+  border-color: #1e293b !important;
+}
+html[data-ui="v2"].dark .library .lib-card-name {
+  color: #f8fafc !important;
+}
+html[data-ui="v2"].dark .library .lib-card-date {
+  color: #94a3b8 !important;
+}
+html[data-ui="v2"].dark .library .lib-card.lib-new {
+  background: linear-gradient(180deg, rgba(30, 58, 138, 0.22) 0%, rgba(15, 23, 42, 0.72) 100%) !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+}
+html[data-ui="v2"].dark .library .lib-card.lib-new .lib-card-name {
+  color: #93c5fd !important;
+}
+html[data-ui="v2"].dark .library .lib-del {
+  background: rgba(15, 23, 42, 0.88) !important;
+  border-color: #334155 !important;
+  color: #cbd5e1 !important;
+}
+html[data-ui="v2"].dark .library .lib-menu {
+  background: rgba(15, 23, 42, 0.98) !important;
+  border-color: #334155 !important;
+}
+html[data-ui="v2"].dark .library .lib-menu button {
+  color: #e2e8f0 !important;
+}
+html[data-ui="v2"].dark .library .lib-menu button:hover {
+  background: rgba(37, 99, 235, 0.22) !important;
+  color: #93c5fd !important;
+}
+
+/* --- Responsive Mobile / Tablet Library --- */
+@media (max-width: 820px) {
+  html[data-ui="v2"] .library .lib-head {
+    height: auto !important;
+    min-height: 60px !important;
+    flex-wrap: wrap !important;
+    padding: 10px 14px !important;
+    gap: 8px !important;
+  }
+  html[data-ui="v2"] .library .lib-head h2::after {
+    display: none !important;
+  }
+  html[data-ui="v2"] .library .lib-search {
+    order: 3;
+    flex: 1 1 100% !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin-left: 0 !important;
+  }
+  html[data-ui="v2"] .mn-lib-head-tools {
+    margin-left: auto;
+  }
+  html[data-ui="v2"] .mn-lib-quick-new span {
+    display: none;
+  }
+  html[data-ui="v2"] .mn-lib-quick-new {
+    padding: 0 11px;
+  }
+  html[data-ui="v2"] .library .lib-body {
+    flex-direction: column !important;
+  }
+  html[data-ui="v2"] .library .lib-side {
+    width: 100% !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    overflow-x: auto !important;
+    padding: 10px 12px !important;
+    border-right: none !important;
+    border-bottom: 1px solid #e2e8f0 !important;
+    align-items: center !important;
+    gap: 6px !important;
+  }
+  html[data-ui="v2"] .library .lib-side-head {
+    display: none !important;
+  }
+  html[data-ui="v2"] .library .lib-shelf {
+    width: auto !important;
+    flex-shrink: 0 !important;
+    min-height: 36px !important;
+    padding: 6px 11px !important;
+  }
+  html[data-ui="v2"] .library .lib-start {
+    display: none !important;
+  }
+  html[data-ui="v2"] .library .lib-main {
+    padding: 16px 14px 36px !important;
+  }
+  html[data-ui="v2"] .library .lib-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+}
+
 /* Accessibility: honor OS reduced motion preference cleanly */
 @media (prefers-reduced-motion: reduce) {
   *,
