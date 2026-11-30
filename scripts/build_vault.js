@@ -568,11 +568,25 @@ function runVerify() {
   const doc = JSON.parse(opened.plainText);
   const srcPrompts = loadJsonDir(path.join(VAULT_SRC_DIR, 'prompts'));
   const srcConfigs = loadJsonDir(path.join(VAULT_SRC_DIR, 'configs'));
-  const srcKeys = Object.keys(srcPrompts).sort().join(',');
-  const vaultKeys = Object.keys(doc.prompts || {}).sort().join(',');
-  if (srcKeys !== vaultKeys) {
-    throw new Error(`Vault prompt keys out of sync with security/vault-src (src=[${srcKeys}] vs vault=[${vaultKeys}]). Run: npm run vault:build`);
+  const hasLocalSources = Object.keys(srcPrompts).length > 0;
+  const vaultPromptKeys = Object.keys(doc.prompts || {}).sort();
+
+  if (hasLocalSources) {
+    const srcKeys = Object.keys(srcPrompts).sort().join(',');
+    const vaultKeys = vaultPromptKeys.join(',');
+    if (srcKeys !== vaultKeys) {
+      throw new Error(`Vault prompt keys out of sync with security/vault-src (src=[${srcKeys}] vs vault=[${vaultKeys}]). Run: npm run vault:build`);
+    }
+  } else {
+    // Public CI checkout: plaintext security/vault-src/ is intentionally excluded; verify signed vault invariants directly.
+    if (vaultPromptKeys.length < 6) {
+      throw new Error(`Vault prompt count too low (${vaultPromptKeys.length}); expected >= 6.`);
+    }
+    if (!doc.prompts || !doc.prompts.external_mn_dsl_v3 || !doc.prompts.external_mn_dsl_v3.systemTemplate) {
+      throw new Error('Vault missing public external_mn_dsl_v3 prompt.');
+    }
   }
+
   if (doc.schema === 'mn-vault/2.0') {
     if (!opened.ecdsaVerified) {
       throw new Error('mn-vault/2.0 MUST carry a valid Admin ECDSA P-256 signature.');
@@ -583,8 +597,8 @@ function runVerify() {
         throw new Error(`Protected entry '${id}' is missing feature-level encryption (${feat})!`);
       }
     }
-    // If Admin signing key is available locally, also decrypt & compare every protected entry
-    const signingPem = tryLoadAdminSigningKeyPem();
+    // If Admin signing key AND local plaintext sources are available, also decrypt & compare every protected entry
+    const signingPem = hasLocalSources ? tryLoadAdminSigningKeyPem() : null;
     if (signingPem) {
       for (const [id, feat] of Object.entries(ENTRY_FEATURE_MAP)) {
         const target = (doc.prompts && doc.prompts[id]) || (doc.configs && doc.configs[id]);
@@ -599,7 +613,8 @@ function runVerify() {
   }
   console.log(
     `[build_vault] --verify PASSED (schema=${doc.schema}, ${doc.promptCount} prompts, ${doc.configCount} configs, ` +
-    `featureSealed=${doc.featureSealedCount || 0}, keyId=0x${hex2(opened.keyId)}, ecdsaVerified=${opened.ecdsaVerified}, size=${blob.length}B)`
+    `featureSealed=${doc.featureSealedCount || 0}, keyId=0x${hex2(opened.keyId)}, ecdsaVerified=${opened.ecdsaVerified}, ` +
+    `sourceSync=${hasLocalSources}, size=${blob.length}B)`
   );
 }
 
