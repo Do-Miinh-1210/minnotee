@@ -93,6 +93,7 @@ namespace MinNote
         private WindowState _previousWindowState = WindowState.Normal;
         private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
         private RecorderOverlayController? _recOverlay;
+        private ProjectorController? _projector;
         private int _nativeRecStopping;
         private string _nativeRecDocName = "";
         private UpdateInfo? _availableUpdate;
@@ -225,6 +226,7 @@ namespace MinNote
                 try { MatrixExamSyncService.Instance.Dispose(); } catch { }
                 try { WvWhiteboard?.Dispose(); } catch { }
                 try { _recOverlay?.Dispose(); } catch { }
+                try { _projector?.Dispose(); } catch (Exception ex) { Log($"[Projector] Dispose: {ex.Message}"); }
                 try { NativeScreenRecorder.Instance.Dispose(); } catch { }
                 try { MininkEmfService.Instance.Dispose(); } catch { }
                 try { VideoRecorderService.Instance.Dispose(); } catch { }
@@ -1137,6 +1139,10 @@ namespace MinNote
                     else if (msgType == "WINDOW_CLOSE")
                     {
                         Close();
+                    }
+                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA")
+                    {
+                        HandleProjectorMessage(msgType, root);
                     }
                     else if (msgType == "GET_QUESTION_BANK_DATA")
                     {
@@ -3138,6 +3144,34 @@ namespace MinNote
             {
                 Log($"PostRecEventAsync error: {ex.Message}");
             }
+        }
+
+        /// <summary>
+        /// Màn hình trình chiếu (TV/máy chiếu ở chế độ Mở rộng): bundle gọi platform.projector.setOn/setArea
+        /// qua minnote-projector.js. Vùng viết (px CSS) được kiểm tra hợp lệ trước khi dùng.
+        /// </summary>
+        private void HandleProjectorMessage(string msgType, JsonElement root)
+        {
+            _projector ??= new ProjectorController(this, () => WvWhiteboard, Log);
+            if (msgType == "PROJECTOR_SET_ON")
+            {
+                bool on = root.TryGetProperty("on", out var onEl) && onEl.ValueKind == JsonValueKind.True;
+                _projector.SetPageOnly(on);
+                return;
+            }
+            _projector.SetArea(TryReadProjectorArea(root));
+        }
+
+        private static Rect? TryReadProjectorArea(JsonElement root)
+        {
+            const double MaxCssPx = 100_000;
+            if (!root.TryGetProperty("area", out var a) || a.ValueKind != JsonValueKind.Object) return null;
+            static double Num(JsonElement o, string k) =>
+                o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out double d) && double.IsFinite(d) ? d : double.NaN;
+            double x = Num(a, "x"), y = Num(a, "y"), w = Num(a, "w"), h = Num(a, "h");
+            if (double.IsNaN(x) || double.IsNaN(y) || double.IsNaN(w) || double.IsNaN(h)) return null;
+            if (w < 1 || h < 1 || w > MaxCssPx || h > MaxCssPx || Math.Abs(x) > MaxCssPx || Math.Abs(y) > MaxCssPx) return null;
+            return new Rect(x, y, w, h);
         }
 
         private static string GetJsonString(JsonElement root, string propertyName) =>

@@ -115,6 +115,8 @@ public static class LicenseGate
                 or "WINDOW_MAXIMIZE"
                 or "WINDOW_CLOSE"
                 or "TOGGLE_FULLSCREEN"
+                or "PROJECTOR_SET_ON"
+                or "PROJECTOR_SET_AREA"
                 or "PERSIST_HOST_REPLY"
                 or "PERSIST_DIRTY_STATE"
                 or "MN_CAPABILITY_GET" => null,
