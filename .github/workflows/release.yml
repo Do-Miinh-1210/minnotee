@@ -48,6 +48,10 @@ jobs:
   release:
     runs-on: windows-latest
     timeout-minutes: 40
+    outputs:
+      should_release: ${{ steps.check.outputs.should_release }}
+      tag: ${{ steps.check.outputs.tag }}
+      app_version: ${{ steps.check.outputs.app_version }}
     steps:
       - uses: actions/checkout@v4
 
@@ -304,4 +308,130 @@ jobs:
             gh release create $tag dist/installer/MinNote_Setup.exe dist/installer/MinNote_Setup.exe.sha256 --title "$title" --notes-file body.md --target $env:GITHUB_SHA --latest
             if ($LASTEXITCODE -ne 0) { throw "gh release create lỗi $LASTEXITCODE" }
           }
+
+  mobile-release:
+    name: Build and release MinNote Mobile (Android APK & PWA)
+    needs: release
+    if: needs.release.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cài đặt Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Cài đặt Java 21 (Temurin) cho Capacitor Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cài đặt Android SDK 36 & Pillow tạo biểu tượng
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          python3 -m pip install --quiet --break-system-packages pillow || python3 -m pip install --quiet pillow
+
+      - name: Kiểm tra tuân thủ bản quyền Đỗ Miinh Math
+        shell: bash
+        run: node scripts/stamp_copyright.js --check
+
+      - name: Chuẩn bị dự án Capacitor Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix mobile install
+          node scripts/mobile_prepare.js --platform android
+
+      - name: Cấu hình khóa ký APK & biên dịch MinNote_Android.apk
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KS_PATH="$GITHUB_WORKSPACE/minnote-release.jks"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$KS_PATH"
+            KS_PASS="${ANDROID_KEYSTORE_PASSWORD}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-minnote}"
+            KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
+            echo "Sử dụng Android Release Keystore từ GitHub Secrets."
+          else
+            KS_PASS="MinNoteAndroid2026!"
+            KEY_ALIAS="minnote"
+            KEY_PASS="$KS_PASS"
+            keytool -genkeypair -v -keystore "$KS_PATH" -storepass "$KS_PASS" \
+              -alias "$KEY_ALIAS" -keypass "$KEY_PASS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Do Miinh Math, OU=MinNote Mobile, O=Do Miinh Math, L=Ha Noi, C=VN"
+            echo "Đã tạo khóa ký phát hành tự động cho MinNote_Android.apk."
+          fi
+
+          export MINNOTE_KEYSTORE_PATH="$KS_PATH"
+          export MINNOTE_KEYSTORE_PASSWORD="$KS_PASS"
+          export MINNOTE_KEY_ALIAS="$KEY_ALIAS"
+          export MINNOTE_KEY_PASSWORD="$KEY_PASS"
+
+          chmod +x mobile/android/gradlew
+          (cd mobile/android && ./gradlew assembleRelease --no-daemon)
+
+          APK_SRC="mobile/android/app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "Không tìm thấy $APK_SRC" >&2
+            ls -la mobile/android/app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+
+          mkdir -p dist/mobile
+          cp "$APK_SRC" dist/mobile/MinNote_Android.apk
+          rm -f "$KS_PATH"
+
+          APK_SIZE=$(stat -c%s dist/mobile/MinNote_Android.apk)
+          echo "MinNote_Android.apk size=${APK_SIZE} bytes"
+          if [ "$APK_SIZE" -lt 5000000 ]; then
+            echo "Kích thước APK nhỏ bất thường ($APK_SIZE bytes)" >&2
+            exit 1
+          fi
+
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose dist/mobile/MinNote_Android.apk
+          (cd dist/mobile && sha256sum MinNote_Android.apk > MinNote_Android.apk.sha256)
+          cat dist/mobile/MinNote_Android.apk.sha256
+
+      - name: Đóng gói gói Web/PWA di động (MinNote_Mobile_PWA.zip)
+        shell: bash
+        run: node scripts/mobile_build_pwa.js
+
+      - name: Lưu gói Mobile làm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MinNote_Mobile_${{ needs.release.outputs.tag }}
+          path: |
+            dist/mobile/MinNote_Android.apk
+            dist/mobile/MinNote_Android.apk.sha256
+            dist/mobile/MinNote_Mobile_PWA.zip
+            dist/mobile/MinNote_Mobile_PWA.zip.sha256
+
+      - name: Đính kèm bản Mobile vào GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" \
+            dist/mobile/MinNote_Android.apk \
+            dist/mobile/MinNote_Android.apk.sha256 \
+            dist/mobile/MinNote_Mobile_PWA.zip \
+            dist/mobile/MinNote_Mobile_PWA.zip.sha256 \
+            --clobber
 # [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

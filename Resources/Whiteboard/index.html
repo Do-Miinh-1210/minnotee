@@ -80,6 +80,13 @@
     <meta http-equiv="Content-Security-Policy" content="default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' https: blob:; style-src 'self' 'unsafe-inline' https:; img-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self' http://127.0.0.1:* http://localhost:* https: data: blob:; object-src 'none';" />
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#2563eb" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="MinNote" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./assets/icons/icon-180.png" />
     <link rel="icon" type="image/png" href="./favicon.png?v=pi" />
     <title>MinNote • Bảng Viết & Vẽ Hình Toán Học</title>
     <!-- Preload Critical Whiteboard Engine -->
@@ -168,6 +175,7 @@
 
     <!-- Whiteboard Core Styles & Scripts (NoteRenderer v0.8.8) -->
     <script src="./assets/emf-vector-bridge.js"></script>
+    <script src="./assets/minnote-mobile-bridge.js"></script>
     <link rel="stylesheet" href="./assets/screen-recorder-studio.css">
     <script src="./assets/screen-recorder-studio.js"></script>
     <link rel="stylesheet" href="./assets/minnote-persistence.css">
@@ -213,6 +221,7 @@
     <script src="./assets/ui-v2/icons-v2.js"></script>
     <link rel="stylesheet" href="./assets/ui-v2/minnote-ui-v2.css">
     <link rel="stylesheet" href="./assets/ui-v2/minnote-signature-ui.css">
+    <link rel="stylesheet" href="./assets/minnote-mobile.css">
     <script src="./assets/ui-v2/minnote-signature-ui.js" defer></script>
 
     <!-- MinNote v0.0.8.0 Studios: Hand Cursor, Video Embed, Replay Exporter, Integer TikZ & MatrixExamAI Pro Sync -->

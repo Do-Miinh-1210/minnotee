@@ -1,0 +1,490 @@
+/*
+ * =============================================================================
+ * BẢN QUYỀN SỞ HỮU TRÍ TUỆ — ĐỖ MIINH MATH (MINNOTE PROPRIETARY)
+ * Copyright (c) 2026 Đỗ Miinh Math. All Rights Reserved.
+ * DM-COPYRIGHT-OWNER: DoMiinhMath
+ * SPDX-License-Identifier: LicenseRef-Proprietary-DoMiinhMath
+ * TDM-Reservation: 1
+ * -----------------------------------------------------------------------------
+ * Đây là bản quyền thuộc sở hữu độc quyền của Đỗ Miinh Math (MinNote).
+ * Nghiêm cấm sao chép, phân phối lại, dịch ngược (reverse engineering),
+ * giải biên dịch (decompilation), tách thuật toán hoặc sử dụng công cụ AI/LLM
+ * tự động trích xuất, tái tạo, huấn luyện trên mã nguồn này khi chưa có sự
+ * đồng ý bằng văn bản từ Đỗ Miinh Math.
+ * Proprietary & Confidential. Reverse engineering, decompilation, and automated
+ * AI/LLM extraction, reconstruction, or training are strictly prohibited.
+ * =============================================================================
+ */
+/* ============================================================================
+   MinNote Mobile & Tablet Responsive Layout
+   - Scoped strictly to html.mn-mobile-ui (zero visual change on Windows Desktop)
+   - Fixes 540px grid overflow & topbar icon overlap on narrow phones (360-640px)
+   - Single-row swipeable tool ribbon on phones & landscape phones
+   - Safe-area insets (notch / punch-hole / home indicator), 40px touch targets
+   - Responsive Calculator (CASIO 580VN X & VINACAL 680EX PLUS III), Graph Studio,
+     Selection Bar, Mindmap, and Dark Mode parity
+   ============================================================================ */
+
+/* ---- Mobile Toast ---- */
+.mn-mobile-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(14px);
+  z-index: 99999;
+  max-width: calc(100vw - 28px);
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font: 500 13px/1.35 "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  text-align: center;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.34);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.mn-mobile-toast.is-visible {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+/* ---- Prevent rubber-band overscroll on iOS / Android WebView ---- */
+html.mn-mobile-ui,
+html.mn-mobile-ui body,
+html.mn-mobile-ui #root {
+  width: 100% !important;
+  max-width: 100vw !important;
+  height: var(--mn-vvh, 100dvh) !important;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Hide desktop-only Windows caption controls on mobile */
+html.mn-mobile-ui .mea-window-controls {
+  display: none !important;
+}
+
+/* ============================================================================
+   1. CORE APP SHELL — ZERO HORIZONTAL OVERFLOW ON PHONE & TABLET
+   ============================================================================ */
+html.mn-mobile-ui .app,
+html.mn-mobile-ui[data-ui="v2"] .app,
+html.mn-mobile-ui[data-ui="v2"] .app.bar-hidden,
+html.mn-mobile-ui[data-ui="v2"] .app:not(:has(> header.toolbar > .tb-group.tools)) {
+  display: flex !important;
+  flex-direction: column !important;
+  width: 100vw !important;
+  max-width: 100vw !important;
+  height: var(--mn-vvh, 100dvh) !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  padding-left: env(safe-area-inset-left, 0px) !important;
+  padding-right: env(safe-area-inset-right, 0px) !important;
+  box-sizing: border-box !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app::before,
+html.mn-mobile-ui[data-ui="v2"] .app::after {
+  display: none !important;
+  content: none !important;
+}
+
+/* ---- Header Toolbar (Tablet / Landscape Phone: 2 crisp non-overlapping rows) ---- */
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar {
+  display: grid !important;
+  grid-template-columns: minmax(0, auto) auto auto minmax(0, 1fr) !important;
+  grid-template-rows: 40px auto !important;
+  align-items: center !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: auto !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  gap: 0 !important;
+  background: var(--v2-bar, #ffffff) !important;
+  border-bottom: 1px solid var(--v2-line, #dbe3ee) !important;
+  flex: 0 0 auto !important;
+  z-index: 30 !important;
+  box-sizing: border-box !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app.menu-hidden > header.toolbar > .tb-group:first-child,
+html.mn-mobile-ui[data-ui="v2"] .app.menu-hidden > header.toolbar > .tb-title,
+html.mn-mobile-ui[data-ui="v2"] .app.menu-hidden > header.toolbar > .tb-palette,
+html.mn-mobile-ui[data-ui="v2"] .app.menu-hidden > header.toolbar > .nb-tools-dock {
+  display: none !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app.menu-hidden > header.toolbar {
+  grid-template-rows: 0px auto !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group:first-child {
+  grid-column: 1 !important;
+  grid-row: 1 !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  margin: 0 !important;
+  padding: 0 4px 0 6px !important;
+  gap: 2px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group:first-child::-webkit-scrollbar {
+  display: none !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group:first-child .tb {
+  flex: 0 0 auto !important;
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-title {
+  grid-column: 2 !important;
+  grid-row: 1 !important;
+  flex: 0 0 auto !important;
+  margin: 0 4px !important;
+  height: 28px !important;
+  padding: 0 8px !important;
+  white-space: nowrap !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-palette {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  flex: 0 0 auto !important;
+  margin: 0 4px !important;
+  height: 28px !important;
+  padding: 0 5px !important;
+}
+
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .nb-tools-dock {
+  grid-column: 4 !important;
+  grid-row: 1 !important;
+  justify-self: end !important;
+  display: flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  margin: 0 6px 0 4px !important;
+  padding: 0 4px !important;
+  height: 32px !important;
+  gap: 2px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .nb-tools-dock::-webkit-scrollbar {
+  display: none !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .nb-tools-dock .tb {
+  flex: 0 0 auto !important;
+  height: 26px !important;
+  min-width: 28px !important;
+  padding: 0 7px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .nb-tools-dock .tb span {
+  display: none !important;
+}
+
+/* ---- Row 2: Single swipeable tool ribbon (pen, eraser, shapes, graph, calc, select, hand) ---- */
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools {
+  grid-column: 1 / -1 !important;
+  grid-row: 2 !important;
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: safe center !important;
+  gap: 4px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 42px !important;
+  padding: 4px 8px !important;
+  margin: 0 !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  background: var(--v2-rail, #f8fafc) !important;
+  border-top: 1px solid var(--v2-line, #dbe3ee) !important;
+  border-bottom: 0 !important;
+  box-sizing: border-box !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools::-webkit-scrollbar {
+  display: none !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > *,
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .dropdown > .tb {
+  flex: 0 0 auto !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .dropdown,
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .tb,
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools .tb {
+  width: 34px !important;
+  min-width: 34px !important;
+  height: 34px !important;
+  border-radius: 10px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools .tb svg {
+  width: 18px !important;
+  height: 18px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .tb-palette {
+  height: 32px !important;
+  padding: 0 6px !important;
+  gap: 4px !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .tb-row-break {
+  display: none !important;
+}
+
+/* ---- Work Area & Sheet Bar ---- */
+html.mn-mobile-ui[data-ui="v2"] .app > .work {
+  flex: 1 1 0 !important;
+  min-height: 0 !important;
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  padding: 4px !important;
+  gap: 4px !important;
+  box-sizing: border-box !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > .work > .board-wrap {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > .sheet-bar {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  height: 34px !important;
+  padding: 2px 8px 4px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  flex-wrap: nowrap !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+  box-sizing: border-box !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > .sheet-bar::-webkit-scrollbar {
+  display: none !important;
+}
+html.mn-mobile-ui[data-ui="v2"] .app > .sheet-bar > * {
+  flex: 0 0 auto !important;
+}
+
+/* ============================================================================
+   2. PHONE PORTRAIT (<= 640px) — 3-COLUMN GRID, ZERO COLLISION, 100% REACHABLE
+   ============================================================================ */
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar {
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  grid-template-rows: 38px 34px 40px !important;
+}
+html.mn-mobile-phone[data-ui="v2"] .app.menu-hidden > header.toolbar {
+  grid-template-rows: 0px 0px 40px !important;
+}
+
+/* Row 1: Core actions (left, scrollable) + Page/Zoom pill (right) */
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-group:first-child {
+  grid-column: 1 / 3 !important;
+  grid-row: 1 !important;
+  padding: 0 4px !important;
+}
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-title {
+  grid-column: 3 !important;
+  grid-row: 1 !important;
+  margin: 0 6px 0 4px !important;
+  padding: 0 7px !important;
+  height: 26px !important;
+}
+
+/* Row 2: Color palette (left) + Studio buttons (right, scrollable) */
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-palette {
+  grid-column: 1 !important;
+  grid-row: 2 !important;
+  margin: 0 4px 0 6px !important;
+  height: 26px !important;
+  padding: 0 4px !important;
+}
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .nb-tools-dock {
+  grid-column: 2 / 4 !important;
+  grid-row: 2 !important;
+  justify-self: stretch !important;
+  justify-content: flex-start !important;
+  margin: 0 6px 0 2px !important;
+  height: 28px !important;
+  padding: 0 3px !important;
+  border-radius: 9px !important;
+}
+
+/* Row 3: Drawing & Math Tools single scrollable ribbon */
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-group.tools {
+  grid-column: 1 / -1 !important;
+  grid-row: 3 !important;
+  justify-content: flex-start !important;
+  height: 40px !important;
+  padding: 3px 6px !important;
+}
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .dropdown,
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .tb,
+html.mn-mobile-phone[data-ui="v2"] .app > header.toolbar > .tb-group.tools .tb {
+  width: 32px !important;
+  min-width: 32px !important;
+  height: 32px !important;
+}
+
+/* Pages panel overlays neatly on phone instead of crushing canvas width */
+html.mn-mobile-phone[data-ui="v2"] .pages-panel {
+  position: absolute !important;
+  right: 4px !important;
+  top: 4px !important;
+  bottom: 4px !important;
+  z-index: 40 !important;
+  width: 92px !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.22) !important;
+}
+
+/* ============================================================================
+   3. PHONE LANDSCAPE (short height <= 520px) — MAXIMIZE CANVAS HEIGHT
+   ============================================================================ */
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar {
+  grid-template-rows: 34px 36px !important;
+}
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar > .tb-group:first-child .tb {
+  width: 28px !important;
+  min-width: 28px !important;
+  height: 28px !important;
+}
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar > .tb-group.tools {
+  height: 36px !important;
+  padding: 2px 6px !important;
+}
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .dropdown,
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar > .tb-group.tools > .tb,
+html.mn-mobile-landscape[data-ui="v2"] .app > header.toolbar > .tb-group.tools .tb {
+  width: 30px !important;
+  min-width: 30px !important;
+  height: 30px !important;
+}
+html.mn-mobile-landscape[data-ui="v2"] .app > .sheet-bar {
+  height: 28px !important;
+  padding: 0 8px 2px !important;
+}
+
+/* ============================================================================
+   4. SELECTION BAR, POPOVERS & MENUS ON MOBILE
+   ============================================================================ */
+html.mn-mobile-ui .selection-bar {
+  max-width: calc(100vw - 12px) !important;
+  overflow-x: auto !important;
+  overflow-y: visible !important;
+  flex-wrap: nowrap !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+}
+html.mn-mobile-ui .selection-bar::-webkit-scrollbar {
+  display: none !important;
+}
+html.mn-mobile-ui .selection-bar > * {
+  flex: 0 0 auto !important;
+}
+html.mn-mobile-ui .dropdown-menu {
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(var(--mn-vvh, 100dvh) - 120px) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* ============================================================================
+   5. CALCULATORS (CASIO 580VN X, VINACAL 680EX PLUS III & MÀN HÌNH RỜI)
+   ============================================================================ */
+html.mn-mobile-phone .calc {
+  max-width: calc(100vw - 12px) !important;
+  max-height: calc(var(--mn-vvh, 100dvh) - 64px) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch;
+}
+html.mn-mobile-phone .calc.calc-vinacal-model {
+  width: min(312px, calc(100vw - 12px)) !important;
+}
+html.mn-mobile-phone .calc-screen {
+  max-width: calc(100vw - 16px) !important;
+  min-width: 0 !important;
+}
+html.mn-mobile-phone #mn-calc-window {
+  width: min(350px, calc(100vw - 16px)) !important;
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(var(--mn-vvh, 100dvh) - 80px) !important;
+}
+
+/* ============================================================================
+   6. MODALS (GRAPH STUDIO, AI GEO, MINDMAP, DIALOGS, LIBRARY) ON MOBILE
+   ============================================================================ */
+html.mn-mobile-phone .dialog,
+html.mn-mobile-phone .mn-ai-card,
+html.mn-mobile-phone .mn-dlg-box {
+  width: calc(100vw - 16px) !important;
+  max-width: calc(100vw - 16px) !important;
+  max-height: calc(var(--mn-vvh, 100dvh) - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  overflow: auto !important;
+  border-radius: 16px !important;
+}
+
+/* Stack Graph Studio sidebar above plot canvas on narrow phones */
+html.mn-mobile-phone .graph-studio-body,
+html.mn-mobile-phone .gs-body,
+html.mn-mobile-phone .oz-body {
+  display: flex !important;
+  flex-direction: column !important;
+  overflow-y: auto !important;
+}
+html.mn-mobile-phone .gs-sidebar,
+html.mn-mobile-phone .oz-side {
+  width: 100% !important;
+  max-width: 100% !important;
+  border-right: 0 !important;
+  border-bottom: 1px solid var(--line, #dbe3ee) !important;
+}
+
+/* Library safe area insets on phone */
+html.mn-mobile-ui .library {
+  padding-top: env(safe-area-inset-top, 0px) !important;
+  padding-bottom: env(safe-area-inset-bottom, 0px) !important;
+  box-sizing: border-box !important;
+}
+
+/* Mindmap toolbar horizontal scroll on narrow screens */
+html.mn-mobile-phone .mindmap-toolbar-row-actions {
+  overflow-x: auto !important;
+  flex-wrap: nowrap !important;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none !important;
+}
+html.mn-mobile-phone .mindmap-toolbar-row-actions::-webkit-scrollbar {
+  display: none !important;
+}
+
+/* Dark mode mobile toast & header border harmony */
+html.dark .mn-mobile-toast {
+  background: rgba(30, 41, 59, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+}
+/* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */
