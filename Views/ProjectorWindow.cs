@@ -186,7 +186,27 @@ namespace MinNote.Views
         }
 
         private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
-            _owner.Dispatcher.BeginInvoke(() => { if (!_disposed) { _displayTimer.Stop(); _displayTimer.Start(); } });
+            _owner.Dispatcher.BeginInvoke(() =>
+            {
+                if (_disposed) return;
+                _log("[Projector] Windows đổi cấu hình màn hình");
+                EnforceBounds();
+                _displayTimer.Stop();
+                _displayTimer.Start();
+            });
+
+        private static bool SameRect(RECT a, RECT b) =>
+            a.Left == b.Left && a.Top == b.Top && a.Right == b.Right && a.Bottom == b.Bottom;
+
+        /// <summary>Cập nhật _monRect theo kích thước thật hiện tại của màn hình chiếu; false nếu màn hình đó không còn.</summary>
+        private bool RefreshMonRect()
+        {
+            if (_monitor == IntPtr.Zero) return false;
+            var now = DisplayTopologyService.GetMonitors().FirstOrDefault(m => m.Handle == _monitor);
+            if (now == null) return false;
+            _monRect = new RECT(now.Left, now.Top, now.Left + now.Width, now.Top + now.Height);
+            return true;
+        }
 
         private void OnOwnerGeometryChanged(object? sender, EventArgs e) => UpdateThumbnail();
 
@@ -261,18 +281,22 @@ namespace MinNote.Views
                 HwndSource.FromHwnd(h)?.AddHook((IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
                 {
                     if (msg != WM_DPICHANGED) return IntPtr.Zero;
-                    SetWindowPos(hwnd, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    RefreshMonRect(); // TV có thể vừa đổi độ phân giải: dùng khung hiện tại, không dùng khung lúc mở
+                    if (_monRect.Right > _monRect.Left)
+                        SetWindowPos(hwnd, IntPtr.Zero, _monRect.Left, _monRect.Top,
+                            _monRect.Right - _monRect.Left, _monRect.Bottom - _monRect.Top, SWP_NOZORDER | SWP_NOACTIVATE);
                     handled = true;
                     return IntPtr.Zero;
                 });
                 SetWindowPos(h, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
             };
             win.SizeChanged += (_, _) => UpdateThumbnail();
+            _monitor = mon.Handle;
+            _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height);
             win.Show();
 
             _win = win;
             _winHwnd = new WindowInteropHelper(win).Handle;
-            _monitor = mon.Handle;
             int hr = DwmRegisterThumbnail(_winHwnd, ownerHwnd, out _thumb);
             if (hr != 0)
             {
@@ -391,7 +415,15 @@ namespace MinNote.Views
         private void EnforceBounds()
         {
             if (_winHwnd == IntPtr.Zero || _monRect.Right <= _monRect.Left || !GetWindowRect(_winHwnd, out RECT wr)) return;
-            if (wr.Left == _monRect.Left && wr.Top == _monRect.Top && wr.Right == _monRect.Right && wr.Bottom == _monRect.Bottom) return;
+            if (SameRect(wr, _monRect)) return;
+            // Lệch khung: đọc lại kích thước HIỆN TẠI của TV (vừa đổi độ phân giải / DPI) trước khi kéo cửa sổ về
+            if (!RefreshMonRect())
+            {
+                _displayTimer.Stop();
+                _displayTimer.Start(); // TV đổi định danh ⇒ để Refresh() chọn lại màn hình chiếu
+                return;
+            }
+            if (SameRect(wr, _monRect)) return;
             SetWindowPos(_winHwnd, IntPtr.Zero, _monRect.Left, _monRect.Top,
                 _monRect.Right - _monRect.Left, _monRect.Bottom - _monRect.Top, SWP_NOZORDER | SWP_NOACTIVATE);
             _log($"[Projector] Chỉnh lại cửa sổ chiếu ({wr.Left},{wr.Top})-({wr.Right},{wr.Bottom}) → khung TV");
