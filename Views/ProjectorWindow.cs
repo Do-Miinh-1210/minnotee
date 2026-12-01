@@ -54,6 +54,7 @@ namespace MinNote.Views
         private const int EdgeInset = 3;               // px vật lý, lấy mẫu sát mép vùng viết
         private const int SamplesPerEdge = 6;
         private const uint CLR_INVALID = 0xFFFFFFFF;
+        private const int WM_DPICHANGED = 0x02E0;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct RECT
@@ -120,6 +121,7 @@ namespace MinNote.Views
         private ProjectorCursorOverlay? _cursor;
         private RECT? _srcRel;          // vùng viết, toạ độ nguồn DWM (tương đối cửa sổ chính); null = TV đen
         private RECT _destClient;       // vùng chiếu trong cửa sổ TV
+        private RECT _monRect;          // khung TV (px vật lý) mà cửa sổ chiếu phải phủ đúng
         private int _tick;
         private bool _sampling;
         private uint _bgColor = CLR_INVALID;
@@ -245,6 +247,14 @@ namespace MinNote.Views
                 IntPtr h = new WindowInteropHelper(win).Handle;
                 int ex = GetWindowLong(h, GWL_EXSTYLE);
                 SetWindowLong(h, GWL_EXSTYLE, ex | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+                // TV khác DPI với màn hình máy: chặn WPF tự co giãn cửa sổ theo WM_DPICHANGED, luôn khớp đúng khung TV
+                HwndSource.FromHwnd(h)?.AddHook((IntPtr hwnd, int msg, IntPtr wp, IntPtr lp, ref bool handled) =>
+                {
+                    if (msg != WM_DPICHANGED) return IntPtr.Zero;
+                    SetWindowPos(hwnd, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
+                    handled = true;
+                    return IntPtr.Zero;
+                });
                 SetWindowPos(h, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
             };
             win.SizeChanged += (_, _) => UpdateThumbnail();
@@ -260,6 +270,10 @@ namespace MinNote.Views
                 CloseWindow();
                 return;
             }
+            _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height);
+            EnforceBounds();
+            if (GetWindowRect(_winHwnd, out RECT got))
+                _log($"[Projector] Cửa sổ chiếu thực tế ({got.Left},{got.Top})-({got.Right},{got.Bottom})");
             _cursor = new ProjectorCursorOverlay(win);
             _bgColor = CLR_INVALID;
             _tick = 0;
@@ -356,10 +370,22 @@ namespace MinNote.Views
             });
         }
 
+        /// <summary>Kéo cửa sổ chiếu về đúng khung TV nếu bị lệch (đổi DPI, đổi độ phân giải, Windows dời cửa sổ…).</summary>
+        private void EnforceBounds()
+        {
+            if (_winHwnd == IntPtr.Zero || _monRect.Right <= _monRect.Left || !GetWindowRect(_winHwnd, out RECT wr)) return;
+            if (wr.Left == _monRect.Left && wr.Top == _monRect.Top && wr.Right == _monRect.Right && wr.Bottom == _monRect.Bottom) return;
+            SetWindowPos(_winHwnd, IntPtr.Zero, _monRect.Left, _monRect.Top,
+                _monRect.Right - _monRect.Left, _monRect.Bottom - _monRect.Top, SWP_NOZORDER | SWP_NOACTIVATE);
+            _log($"[Projector] Chỉnh lại cửa sổ chiếu ({wr.Left},{wr.Top})-({wr.Right},{wr.Bottom}) → khung TV");
+            UpdateThumbnail();
+        }
+
         /// <summary>Mỗi ~16ms: vẽ con trỏ chuột lên TV; thỉnh thoảng lấy lại màu giấy cho hai dải viền.</summary>
         private void OnCursorTick(object? sender, EventArgs e)
         {
             if (_disposed || _cursor == null || _winHwnd == IntPtr.Zero) return;
+            EnforceBounds();
             if (_srcRel is not RECT rel || !GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr))
             {
                 _cursor.Hide();
@@ -456,6 +482,7 @@ namespace MinNote.Views
             _win = null;
             _winHwnd = IntPtr.Zero;
             _monitor = IntPtr.Zero;
+            _monRect = default;
         }
 
         public void Dispose()

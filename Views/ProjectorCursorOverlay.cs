@@ -41,6 +41,7 @@ namespace MinNote.Views
         private const uint SWP_SHOWWINDOW = 0x0040;
         private const uint SWP_HIDEWINDOW = 0x0080;
         private const double MinCursorScale = 0.75;
+        private const int WM_DPICHANGED = 0x02E0;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X, Y; }
@@ -118,6 +119,12 @@ namespace MinNote.Views
             {
                 IntPtr h = new WindowInteropHelper(_win).Handle;
                 SetWindowLong(h, GWL_EXSTYLE, GetWindowLong(h, GWL_EXSTYLE) | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE);
+                // Sang TV khác DPI: không để WPF tự co giãn, vị trí/cỡ do Track() đặt bằng px vật lý
+                HwndSource.FromHwnd(h)?.AddHook((IntPtr _, int msg, IntPtr _, IntPtr _, ref bool handled) =>
+                {
+                    if (msg == WM_DPICHANGED) handled = true;
+                    return IntPtr.Zero;
+                });
             };
             _win.Show();
             _hwnd = new WindowInteropHelper(_win).Handle;

@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-12-01T00:32:22.970Z";
+        public const string GeneratedUtc = "2026-12-01T02:11:09.535Z";
         public const int FileCount = 136;
         public const string PakSha256 = "3e49f163c2299e9eee296b9af0252dea6e95be3ed415220dae9d8e9690c76883";
 
@@ -58,7 +58,7 @@ namespace MinNote.Services
                 ["assets/mea-whiteboard-theme.css"] = "abbb8dc6feb756bc69a6be86aa828346e1f72f9e28fa00cdd55e4aec24b39737",
                 ["assets/minnote-ai-geo.css"] = "9ed4bbf66349b15c9eda62204d80a1f0ec1ce94ee4f29a8090e1ea2e72c90693",
                 ["assets/minnote-ai-geo.js"] = "e65fd7b54b18091756c8de660acecdbd8c3a548bccec28d925a1c85f538a2fac",
-                ["assets/minnote-cursor-presets.js"] = "9117951d540f1178c837738df268add645b69596bf05ee1de3450f6946fc345c",
+                ["assets/minnote-cursor-presets.js"] = "21948c017837334d515e18373c9ac21eb7d1eefb61df2012b0a07a33a6e77415",
                 ["assets/minnote-dialog.css"] = "4c7f1f210b84198809532249e42fcdd6fb10b05ff62b7168eb2eb7714692cb6e",
                 ["assets/minnote-dialog.js"] = "f33258d7e7dc53e431ce440e3990bfba658b4165db58af47bbfc23cc509fb39b",
                 ["assets/minnote-geo-iterate.css"] = "c6b1ba0a9da9132306ef74c9ab826433838cabdd41a87318e15ff6e8982878c0",
