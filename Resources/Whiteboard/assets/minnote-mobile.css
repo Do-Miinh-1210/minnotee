@@ -391,13 +391,13 @@ html.mn-mobile-landscape[data-ui="v2"] .app > .sheet-bar {
 /* ============================================================================
    4. SELECTION BAR, POPOVERS & MENUS ON MOBILE
    ============================================================================ */
+/* KHÔNG cuộn ngang: overflow-x:auto buộc overflow-y thành auto ⇒ menu thả xuống (Kiểu, Hiển thị,
+   Công cụ, Động…) bị cắt mất bên trong thanh. Thanh hẹp thì xuống dòng, menu bung ra ngoài được. */
 html.mn-mobile-ui .selection-bar {
   max-width: calc(100vw - 12px) !important;
-  overflow-x: auto !important;
-  overflow-y: visible !important;
-  flex-wrap: nowrap !important;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none !important;
+  overflow: visible !important;
+  flex-wrap: wrap !important;
+  justify-content: center !important;
 }
 html.mn-mobile-ui .selection-bar::-webkit-scrollbar {
   display: none !important;

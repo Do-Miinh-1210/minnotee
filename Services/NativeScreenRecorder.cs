@@ -66,6 +66,8 @@ namespace MinNote.Services
 
         private volatile bool _isRecording;
         private volatile bool _isPaused;
+        private volatile bool _cleanFrozen;
+        private bool _hasCleanFrame;
 
         private string _tempPath = "";
         private string _fileName = "";
@@ -94,6 +96,15 @@ namespace MinNote.Services
 
         public bool IsRecording => _isRecording;
         public bool IsPaused => _isPaused;
+
+        /// <summary>
+        /// Chế độ "Chỉ Note": khi bật frozen, giữ nguyên khung hình trang viết sạch cuối cùng trong bộ nhớ
+        /// (không chụp dính menu/hộp thoại/kho đề), trong khi micro vẫn thu liền mạch.
+        /// </summary>
+        public void SetCleanFreeze(bool frozen)
+        {
+            _cleanFrozen = frozen;
+        }
 
         public long ElapsedMs
         {
@@ -142,6 +153,8 @@ namespace MinNote.Services
                 _tempPath = Path.Combine(dir, _fileName);
 
                 _isPaused = false;
+                _cleanFrozen = false;
+                _hasCleanFrame = false;
                 _accumulatedTicks100Ns = 0;
                 _lastVideoTs100Ns = -1;
                 _audioSamplesWritten = 0;
@@ -331,6 +344,8 @@ namespace MinNote.Services
                 {
                     _isRecording = false;
                     _isPaused = false;
+                    _cleanFrozen = false;
+                    _hasCleanFrame = false;
                     _cts?.Dispose();
                     _cts = null;
                     _captureThread = null;
@@ -517,17 +532,23 @@ namespace MinNote.Services
                         }
                     }
 
-                    // Capture exact desktop region (any WDA_EXCLUDEFROMCAPTURE window is omitted by DWM!)
-                    if (!BitBlt(memDc, 0, 0, _width, _height, desktopDc, _screenX, _screenY, SRCCOPY))
+                    // Capture exact desktop region (any WDA_EXCLUDEFROMCAPTURE window is omitted by DWM!).
+                    // In "Chỉ Note" mode, when _cleanFrozen is true we hold the last clean frame in dibBits
+                    // so menus/dialogs/question bank never appear in the recorded video while audio continues.
+                    if (!_cleanFrozen || !_hasCleanFrame)
                     {
-                        if (desktopDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, desktopDc);
-                        desktopDc = GetDC(IntPtr.Zero);
-                        BitBlt(memDc, 0, 0, _width, _height, desktopDc, _screenX, _screenY, SRCCOPY);
-                    }
+                        if (!BitBlt(memDc, 0, 0, _width, _height, desktopDc, _screenX, _screenY, SRCCOPY))
+                        {
+                            if (desktopDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, desktopDc);
+                            desktopDc = GetDC(IntPtr.Zero);
+                            BitBlt(memDc, 0, 0, _width, _height, desktopDc, _screenX, _screenY, SRCCOPY);
+                        }
 
-                    if (_showCursor)
-                    {
-                        DrawSystemCursor(memDc, _screenX, _screenY);
+                        if (_showCursor)
+                        {
+                            DrawSystemCursor(memDc, _screenX, _screenY);
+                        }
+                        _hasCleanFrame = true;
                     }
 
                     WriteVideoFrame(dibBits, frameBytes, ts100Ns, frameDur100Ns);

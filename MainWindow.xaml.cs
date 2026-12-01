@@ -94,6 +94,7 @@ namespace MinNote
         private WindowStyle _previousWindowStyle = WindowStyle.SingleBorderWindow;
         private RecorderOverlayController? _recOverlay;
         private ProjectorController? _projector;
+        private LiveStageController? _liveStage;
         private int _nativeRecStopping;
         private string _nativeRecDocName = "";
         private UpdateInfo? _availableUpdate;
@@ -227,6 +228,7 @@ namespace MinNote
                 try { WvWhiteboard?.Dispose(); } catch { }
                 try { _recOverlay?.Dispose(); } catch { }
                 try { _projector?.Dispose(); } catch (Exception ex) { Log($"[Projector] Dispose: {ex.Message}"); }
+                try { _liveStage?.Dispose(); } catch (Exception ex) { Log($"[LiveStage] Dispose: {ex.Message}"); }
                 try { NativeScreenRecorder.Instance.Dispose(); } catch { }
                 try { MininkEmfService.Instance.Dispose(); } catch { }
                 try { VideoRecorderService.Instance.Dispose(); } catch { }
@@ -1140,9 +1142,14 @@ namespace MinNote
                     {
                         Close();
                     }
-                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT")
+                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "LIVE_STAGE_SET_ON")
                     {
                         HandleProjectorMessage(msgType, root);
+                    }
+                    else if (msgType == "REC_NATIVE_FREEZE")
+                    {
+                        bool frozen = root.TryGetProperty("frozen", out var frEl) && frEl.ValueKind == JsonValueKind.True;
+                        NativeScreenRecorder.Instance.SetCleanFreeze(frozen);
                     }
                     else if (msgType == "GET_QUESTION_BANK_DATA")
                     {
@@ -3152,20 +3159,44 @@ namespace MinNote
         /// </summary>
         private void HandleProjectorMessage(string msgType, JsonElement root)
         {
+            static bool Flag(JsonElement r, string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+            if (msgType == "LIVE_STAGE_SET_ON")
+            {
+                bool on = Flag(root, "on");
+                if (on && _liveStage == null)
+                {
+                    _liveStage = new LiveStageController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "info"));
+                    _liveStage.StateChanged += isOpen =>
+                    {
+                        try
+                        {
+                            string payload = JsonSerializer.Serialize(new { type = "LIVE_STAGE_STATE", open = isOpen });
+                            _ = Dispatcher.InvokeAsync(() => WvWhiteboard?.CoreWebView2?.PostWebMessageAsJson(payload));
+                        }
+                        catch { }
+                    };
+                }
+                _liveStage?.SetOpen(on);
+                return;
+            }
             _projector ??= new ProjectorController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "warning"));
             if (msgType == "PROJECTOR_SET_ON")
             {
-                bool on = root.TryGetProperty("on", out var onEl) && onEl.ValueKind == JsonValueKind.True;
+                bool on = Flag(root, "on");
                 _projector.SetPageOnly(on);
                 return;
             }
-            static bool Flag(JsonElement r, string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
             if (msgType == "PROJECTOR_SNAPSHOT")
             {
-                _projector.Snapshot(Flag(root, "freeze"));
+                bool freeze = Flag(root, "freeze");
+                _projector.Snapshot(freeze);
+                _liveStage?.Snapshot(freeze);
                 return;
             }
-            _projector.SetArea(TryReadProjectorArea(root), Flag(root, "frozen"));
+            var area = TryReadProjectorArea(root);
+            bool isFrozen = Flag(root, "frozen");
+            _projector.SetArea(area, isFrozen);
+            _liveStage?.SetArea(area, isFrozen);
         }
 
         private static Rect? TryReadProjectorArea(JsonElement root)

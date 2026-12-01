@@ -722,6 +722,12 @@
       if (menu.dataset.mnOtherClass && !menu.classList.contains(menu.dataset.mnOtherClass)) {
         menu.classList.add(menu.dataset.mnOtherClass);
       }
+      const liveBtn = menu.querySelector('[data-mn-live-btn]');
+      if (liveBtn && window.__minnoteProjector && typeof window.__minnoteProjector.isLiveStageOn === 'function') {
+        const on = !!window.__minnoteProjector.isLiveStageOn();
+        liveBtn.classList.toggle('checked', on);
+        liveBtn.innerHTML = '<span>Live</span>' + (on ? '<kbd>Đang bật</kbd>' : '');
+      }
       return;
     }
 
@@ -770,6 +776,41 @@
           '<span class="mn-menu-brand-tag">Đỗ Miinh Math</span>';
         head.addEventListener('click', function (e) { e.stopPropagation(); });
         menu.insertBefore(head, menu.firstChild);
+      }
+      if (!menu.querySelector('[data-mn-live-btn]')) {
+        const btns = Array.from(menu.querySelectorAll('button'));
+        const anchorBtn = btns.find(function (b) {
+          const t = (b.textContent || '').trim();
+          return t.includes('Máy chiếu') || t.includes('Projector') || t.includes('Toàn màn hình') || t.includes('Full screen');
+        });
+        const liveBtn = document.createElement('button');
+        liveBtn.type = 'button';
+        liveBtn.setAttribute('data-mn-live-btn', '1');
+        liveBtn.title = 'Mở cửa sổ "MinNote — Live" chỉ hiện trang viết & Webcam (tự ẩn thanh công cụ, menu) để chia sẻ lên Google Meet, Zoom, Teams hoặc OBS.';
+        const isLive = !!(window.__minnoteProjector && typeof window.__minnoteProjector.isLiveStageOn === 'function' && window.__minnoteProjector.isLiveStageOn());
+        if (isLive) liveBtn.classList.add('checked');
+        liveBtn.innerHTML = '<span>Live</span>' + (isLive ? '<kbd>Đang bật</kbd>' : '');
+        liveBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          if (window.__MinNoteRecStudio && typeof window.__MinNoteRecStudio.toggleLive === 'function') {
+            const next = window.__MinNoteRecStudio.toggleLive();
+            liveBtn.classList.toggle('checked', !!next);
+            liveBtn.innerHTML = '<span>Live</span>' + (next ? '<kbd>Đang bật</kbd>' : '');
+          } else if (window.__minnoteProjector && typeof window.__minnoteProjector.setLiveStage === 'function') {
+            const cur = !!(typeof window.__minnoteProjector.isLiveStageOn === 'function' && window.__minnoteProjector.isLiveStageOn());
+            window.__minnoteProjector.setLiveStage(!cur);
+            liveBtn.classList.toggle('checked', !cur);
+            liveBtn.innerHTML = '<span>Live</span>' + (!cur ? '<kbd>Đang bật</kbd>' : '');
+          }
+          try {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+          } catch (_) {}
+        });
+        if (anchorBtn && anchorBtn.parentNode === menu) {
+          anchorBtn.insertAdjacentElement('afterend', liveBtn);
+        } else {
+          menu.appendChild(liveBtn);
+        }
       }
     }
   }

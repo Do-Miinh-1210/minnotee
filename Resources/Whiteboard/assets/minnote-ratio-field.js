@@ -31,9 +31,10 @@
 })(typeof window !== 'undefined' ? window : null, function () {
   'use strict';
 
-  const MAX_DEN = 12;
+  const MAX_DEN = 500;
   const MAX_LEN = 200;
   const LIMIT = 1e6;
+  const DISPLAY_STORE_KEY = 'minnote_ratio_display_v1';
 
   /** Đọc nhóm {…} hoặc một kí tự đơn bắt đầu từ i; trả về {body, end}. */
   function readGroup(s, i) {
@@ -152,15 +153,108 @@
     }
   }
 
-  /** Số → LaTeX: số nguyên, phân số tối giản nếu mẫu ≤ 12, ngược lại thập phân dấu phẩy. */
+  /** Số → LaTeX: số nguyên, phân số tối giản (mẫu ≤ 500, liên phân số), ngược lại thập phân dấu phẩy. */
   function numberToLatex(v) {
     if (!Number.isFinite(v)) return '';
     if (Math.abs(Math.round(v) - v) < 1e-9) return String(Math.round(v));
-    for (let d = 2; d <= MAX_DEN; d += 1) {
-      const n = Math.round(v * d);
-      if (Math.abs(n / d - v) < 1e-9) return (n < 0 ? '-' : '') + `\\frac{${Math.abs(n)}}{${d}}`;
+    const neg = v < 0;
+    const absV = Math.abs(v);
+    // Tìm phân số tối giản p/q gần nhất với q ≤ MAX_DEN bằng liên phân số (O(log q))
+    let p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+    let x = absV;
+    let bestP = 0, bestQ = 1, bestErr = Infinity;
+    for (let step = 0; step < 32; step += 1) {
+      const a = Math.floor(x);
+      const p2 = a * p1 + p0;
+      const q2 = a * q1 + q0;
+      if (q2 > MAX_DEN) {
+        const k = Math.floor((MAX_DEN - q0) / q1);
+        if (k >= 1) {
+          const pk = k * p1 + p0;
+          const qk = k * q1 + q0;
+          const errK = Math.abs(pk / qk - absV);
+          if (errK < bestErr) { bestP = pk; bestQ = qk; bestErr = errK; }
+        }
+        break;
+      }
+      const err = Math.abs(p2 / q2 - absV);
+      if (err < bestErr) { bestP = p2; bestQ = q2; bestErr = err; }
+      if (err < 1e-12) break;
+      const rem = x - a;
+      if (rem < 1e-12) break;
+      p0 = p1; q0 = q1; p1 = p2; q1 = q2;
+      x = 1 / rem;
+    }
+    if (bestQ >= 2 && bestQ <= MAX_DEN && bestErr < 1e-9) {
+      return (neg ? '-' : '') + `\\frac{${bestP}}{${bestQ}}`;
     }
     return String(Number(v.toPrecision(10))).replace('.', '{,}');
+  }
+
+  // Ghi nhớ dạng hiển thị người dùng tự gõ (giữ nguyên phân số mẫu lớn như 2/23, căn thức,
+  // và CHỈ hiện số thập phân khi chính người dùng chủ động gõ số thập phân).
+  const displayMem = new Map();
+  function numKey(v) {
+    return Number.isFinite(v) ? Number(v.toPrecision(12)).toString() : '';
+  }
+  function loadDisplayMem() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const raw = JSON.parse(localStorage.getItem(DISPLAY_STORE_KEY) || '{}');
+      if (raw && typeof raw === 'object') {
+        Object.keys(raw).forEach((k) => {
+          if (typeof raw[k] === 'string' && raw[k].length <= MAX_LEN) displayMem.set(k, raw[k]);
+        });
+      }
+    } catch (_) {}
+  }
+  function saveDisplayMem() {
+    if (typeof localStorage === 'undefined') return;
+    try {
+      const entries = Array.from(displayMem.entries()).slice(-24);
+      const obj = {};
+      entries.forEach(([k, val]) => { obj[k] = val; });
+      localStorage.setItem(DISPLAY_STORE_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+  loadDisplayMem();
+
+  function canonicalTypedLatex(rawLatex) {
+    const s = String(rawLatex == null ? '' : rawLatex).trim();
+    if (!s || s.length > MAX_LEN) return '';
+    // Người dùng chủ động gõ số thập phân thuần (vd: 0,25 hoặc 1.5 hoặc -0,125)
+    const plainDec = s.replace(/\{,\}/g, ',').replace(/−/g, '-').replace(/\s+/g, '');
+    if (/^[+-]?(?:\d+[.,]\d+|[.,]\d+)$/.test(plainDec)) {
+      const norm = plainDec.replace(/^\+/, '').replace(/^([+-]?)[.,]/, '$10,').replace('.', ',');
+      return norm.replace(',', '{,}');
+    }
+    // Dán phân số dạng a/b → chuyển sang \frac{a}{b}
+    const simpleFrac = /^([+-]?)\s*(\d+)\s*\/\s*(\d+)$/.exec(plainDec);
+    if (simpleFrac && Number(simpleFrac[3]) !== 0) {
+      const sign = simpleFrac[1] === '-' ? '-' : '';
+      return `${sign}\\frac{${simpleFrac[2]}}{${simpleFrac[3]}}`;
+    }
+    return s;
+  }
+
+  function rememberDisplay(v, rawLatex) {
+    const k = numKey(v);
+    if (!k) return;
+    const tex = canonicalTypedLatex(rawLatex);
+    if (!tex) return;
+    displayMem.set(k, tex);
+    saveDisplayMem();
+  }
+
+  function formatDisplayLatex(v) {
+    if (!Number.isFinite(v)) return '';
+    const k = numKey(v);
+    const saved = k && displayMem.get(k);
+    if (saved) {
+      const check = latexToNumber(saved);
+      if (check !== null && Math.abs(check - v) < 1e-9) return saved;
+    }
+    return numberToLatex(v);
   }
 
   let savedPillPos = null;
@@ -293,7 +387,7 @@
 
       if (Number.isFinite(v)) {
         el.__mnRatioLast = v;
-        el.value = numberToLatex(v);
+        el.value = formatDisplayLatex(v);
       }
 
       // Gõ "/" bằng bất kì cách nhập nào (bàn phím, Unikey, bàn phím ảo, dán) đều thành phân số xếp chồng
@@ -329,13 +423,14 @@
         el.classList.toggle('invalid', parsed === null && String(el.value || '').trim() !== '');
         if (parsed !== null && typeof el.__mnRatioOpts.onValue === 'function') {
           el.__mnRatioLast = parsed;
+          rememberDisplay(parsed, el.value);
           el.__mnRatioOpts.onValue(parsed);
         }
       });
       el.addEventListener('blur', () => {
-        // Rời ô: hiện lại giá trị đang dùng dưới dạng đẹp (vd 0,25 → ¼)
+        // Rời ô: giữ nguyên dạng phân số đã nhập (vd 2/23), chỉ hiện thập phân khi người dùng tự nhập thập phân
         el.classList.remove('invalid');
-        el.value = numberToLatex(Number(el.__mnRatioOpts.value));
+        el.value = formatDisplayLatex(Number(el.__mnRatioOpts.value));
       });
 
       // Tự động đặt sẵn con trỏ & bôi đen ngay khi mở công cụ Vị tự / Tịnh tiến
@@ -349,7 +444,7 @@
       });
     } else if (Number.isFinite(v) && v !== el.__mnRatioLast && document.activeElement !== el) {
       el.__mnRatioLast = v;
-      el.value = numberToLatex(v);
+      el.value = formatDisplayLatex(v);
     }
   }
 
@@ -399,6 +494,6 @@
     (document.head || document.documentElement).appendChild(st);
   }
 
-  return Object.freeze({ latexToExpr, latexToNumber, numberToLatex, bind });
+  return Object.freeze({ latexToExpr, latexToNumber, numberToLatex, formatDisplayLatex, rememberDisplay, bind });
 });
 // [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

@@ -97,6 +97,11 @@ html.dark .mnrec-root {
   will-change: left, top, width, height;
 }
 
+.mnrec-area.clean-note {
+  border-color: var(--mnrec-success);
+  box-shadow: 0 0 0 100vmax rgba(14, 13, 22, 0.44), inset 0 0 0 1.5px rgba(16, 185, 129, 0.45);
+}
+
 .mnrec-size {
   position: absolute;
   right: 8px;
@@ -186,7 +191,7 @@ html.dark .mnrec-root {
   width: fit-content !important;
   max-width: calc(100vw - 24px) !important;
   flex: none !important;
-  overflow: hidden !important;
+  overflow: visible !important;
   box-sizing: border-box !important;
   padding: 5px 6px;
   background: rgba(255, 255, 255, 0.96);
@@ -245,6 +250,127 @@ html.dark .mnrec-bar {
 .mnrec-seg .mnrec-ico-btn {
   width: 30px;
   height: 28px;
+}
+
+.mnrec-seg .mnrec-ico-btn.mnrec-pill-btn {
+  width: auto !important;
+  padding: 0 10px 0 8px !important;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.mnrec-seg .mnrec-ico-btn.mnrec-pill-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.mnrec-ico-btn.mnrec-live-pill {
+  width: auto !important;
+  height: 30px;
+  padding: 0 10px 0 8px !important;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.mnrec-ico-btn.mnrec-live-pill svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.mnrec-ico-btn.mnrec-live-pill.on {
+  background: var(--mnrec-danger-soft);
+  color: var(--mnrec-danger);
+  box-shadow: inset 0 0 0 1px rgba(239, 68, 68, 0.28);
+}
+
+.mnrec-ico-btn.mnrec-live-pill.on svg {
+  animation: mnrec-blink 1.4s ease-in-out infinite;
+}
+
+/* Rich hover-only guidance tooltip (zero always-visible text clutter!) */
+.mnrec-bar [data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 10px);
+  transform: translateX(-50%) translateY(4px);
+  width: max-content;
+  max-width: 268px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  box-shadow: 0 12px 28px -8px rgba(15, 23, 42, 0.56);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.44;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 999;
+  transition: opacity 0.14s ease 0.08s, transform 0.14s ease 0.08s, visibility 0.14s ease 0.08s;
+}
+
+.mnrec-bar [data-tip]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 5px);
+  transform: translateX(-50%) rotate(45deg);
+  width: 8px;
+  height: 8px;
+  background: rgba(15, 23, 42, 0.96);
+  border-right: 1px solid rgba(148, 163, 184, 0.24);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.24);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  z-index: 998;
+  transition: opacity 0.14s ease 0.08s, visibility 0.14s ease 0.08s;
+}
+
+.mnrec-bar [data-tip]:hover::after,
+.mnrec-bar [data-tip]:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+
+.mnrec-bar [data-tip]:hover::before,
+.mnrec-bar [data-tip]:focus-visible::before {
+  opacity: 1;
+  visibility: visible;
+}
+
+.mnrec-bar.tip-below [data-tip]::after {
+  top: calc(100% + 10px);
+  bottom: auto;
+  transform: translateX(-50%) translateY(-4px);
+}
+
+.mnrec-bar.tip-below [data-tip]:hover::after,
+.mnrec-bar.tip-below [data-tip]:focus-visible::after {
+  transform: translateX(-50%) translateY(0);
+}
+
+.mnrec-bar.tip-below [data-tip]::before {
+  top: calc(100% + 6px);
+  bottom: auto;
+  border-right: 0;
+  border-bottom: 0;
+  border-left: 1px solid rgba(148, 163, 184, 0.24);
+  border-top: 1px solid rgba(148, 163, 184, 0.24);
 }
 
 .mnrec-ico-btn:hover {

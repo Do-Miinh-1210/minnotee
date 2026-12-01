@@ -26,9 +26,9 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-12-01T10:36:39.207Z";
+        public const string GeneratedUtc = "2026-12-01T11:50:02.807Z";
         public const int FileCount = 137;
-        public const string PakSha256 = "7a17007d68c14e9207a43cfc59dae3b064bf00ef8df4c89704fa7bb9452cf7f1";
+        public const string PakSha256 = "e09743f4470174a6e50deb062b7c2e467f01c6bd575f6b1f6d33bc1ada166825";
 
         public static readonly IReadOnlyDictionary<string, string> ExpectedSha256 =
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -69,15 +69,15 @@ namespace MinNote.Services
                 ["assets/minnote-mea-sync.js"] = "ff9643d3aad178fa84cec2ab3fe3a8757dded4e1bdadb505efc71af8d148fa2d",
                 ["assets/minnote-mobile-bridge.js"] = "f7c530190a1fbd9338996484f441b08c8b36d3ad1005f7e53c10c42e621ea111",
                 ["assets/minnote-mobile-license.js"] = "02717e9ba75efc8f99f2b4920b77a4b706d1fc966704130420aa40c31f6a79e5",
-                ["assets/minnote-mobile.css"] = "38d8fedd5767a7fcd7a0d3fabb77b639cff39a69d0ff71c5e80e31395ba8c965",
+                ["assets/minnote-mobile.css"] = "931e56d4c88819a67a2585a28aa98e4719ce742eb930b6daaa1c1267a526e734",
                 ["assets/minnote-motion-bridge.css"] = "7589308ea8aa260f7c813efe8cc7a147212a80f37a8a451d482f135cb7ada76f",
                 ["assets/minnote-motion-bridge.js"] = "669b7023d993cbc9c875be711f71be81c6a7480494d046f2b389c02913f05261",
                 ["assets/minnote-motion-fx.js"] = "458fd718c873b43968eb7aa473b657db3c305d8031a1d38fb08abe74023a84b5",
                 ["assets/minnote-noteboard-bridge.js"] = "204900e8e5dfae35cfccc2e9a9e4157683ccc9ec6d79f15075301047ddb94f81",
                 ["assets/minnote-persistence.css"] = "c8d31527246af769ed996fa5367a68ded51132d8499ea0ef958d68aa236a689a",
                 ["assets/minnote-persistence.js"] = "cf5a73aa0b65241a91d84e9e115fe68b9c5ce2d99bb2ac3d237ee4caae11c251",
-                ["assets/minnote-projector.js"] = "21ac19abf2df58481ca34f9d1c32b1f67dda58bb0c07ac139f8281709253d082",
-                ["assets/minnote-ratio-field.js"] = "46984af85c62b8c3ebe72b8959f9e0ff43bed96fb4ef3e6678c5ddb2713fe69d",
+                ["assets/minnote-projector.js"] = "c516edcc9e523945985f9853fd810e7e6203ff1ca747dcbcbeb1f0d06e8f3684",
+                ["assets/minnote-ratio-field.js"] = "dd5f8c19082b315b86d666f8e0b19dfdc7318c3ead09e4c638d5e779cb410219",
                 ["assets/minnote-replay-exporter.js"] = "34f03f6c09965a1749d42f3a0fbd42af3b2088efbeb5c1973cf49370f2a138bd",
                 ["assets/minnote-stick-figure.js"] = "1344e888d23bbf2dfe1a4dac7bff520913d15ed6ce2d2c6f6769d9cc8963f7ba",
                 ["assets/minnote-tikz-exporter.js"] = "d53aa9254f4dbdff54985cb13c1f140d31a7b80243a61b473e1315f738930494",
@@ -142,11 +142,11 @@ namespace MinNote.Services
                 ["assets/pdfimport-OaRpQMT4.js"] = "5350a7dadcd974f7da08a9f29d3c91f2fed83999b377dfbb1e3c373a4ab6df74",
                 ["assets/pdfimport-WYji3XTP.js"] = "80513a67aef5000e338c6c45640aafa1be1aea52a7a391a16b13a2489bf5694a",
                 ["assets/qmath-lms-auth.js"] = "3d993ee16b0fc6aae853ed9687daeef8d0bd4f803aec3040ed5adf64fde3f99a",
-                ["assets/screen-recorder-studio.css"] = "7c776452286a610c4089a0b2aff9fe032701d2312c09822a8327a78b99747c58",
-                ["assets/screen-recorder-studio.js"] = "d7b65e5813738d5644780d1d4c1b5d329fe4016ae0cbe85840251d194829d6b1",
+                ["assets/screen-recorder-studio.css"] = "c6e86990dcb8fa95cf3e28017045745e70077348b3249f9c01ebbda4f0cd6064",
+                ["assets/screen-recorder-studio.js"] = "8f678bf8eb9bb5d22bce746bf7f637004e277ee774565d0e59e4a65a6979596b",
                 ["assets/ui-v2/icons-v2.js"] = "9a15e7c858fe4c1ca9b972ec8d895ac6e6514f6f6955ce2e09302061065202f1",
                 ["assets/ui-v2/minnote-signature-ui.css"] = "0f1d3d818947ef21f7384c40fa2cc9f17b70fe7348f29869db7080945e258e5d",
-                ["assets/ui-v2/minnote-signature-ui.js"] = "9d5a858dc70d3233982acd0686cc383b7177ca9521102295df115ff911f43119",
+                ["assets/ui-v2/minnote-signature-ui.js"] = "0af3ea2451629395d2fbad035117226f6dd82f0a18118b51b6c2be7634668a5b",
                 ["assets/ui-v2/minnote-ui-v2.css"] = "a72907b58f71b70d685df79201da5e3530bc7e7a6997b258d53947c58f36fc10",
                 ["assets/ui-v2/ui-switch.js"] = "9e55adcbb01bb10692dda78e1057389379662731e42183d7691fec622cd3227e",
                 ["assets/vinacal/index.html"] = "fc24ef2a6d8076fd95d785ea271769da99f50a6fc16a613889c40f0a49f5d2f9",

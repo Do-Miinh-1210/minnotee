@@ -43,6 +43,7 @@
     mic: true,
     micDeviceId: '',
     showCursor: true,
+    cleanNote: false,
     webcam: false,
     webcamDeviceId: '',
     webcamShape: 'circle',        // 'circle' | 'square' | 'rect'
@@ -102,6 +103,21 @@
   // Crisp SVG Icons (Icon-Only UI)
   // --------------------------------------------------------------------------
   const SVG = {
+    cleanNote:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path>' +
+        '<path d="M14 3v5h5"></path>' +
+        '<path d="M9 13h6"></path>' +
+        '<path d="M9 17h4"></path>' +
+      '</svg>',
+    live:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<circle cx="12" cy="12" r="2.3" fill="currentColor" stroke="none"></circle>' +
+        '<path d="M8.5 8.5a5 5 0 0 0 0 7"></path>' +
+        '<path d="M15.5 8.5a5 5 0 0 1 0 7"></path>' +
+        '<path d="M5.6 5.6a9 9 0 0 0 0 12.8"></path>' +
+        '<path d="M18.4 5.6a9 9 0 0 1 0 12.8"></path>' +
+      '</svg>',
     region:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="4 3"></rect>' +
@@ -402,6 +418,19 @@
     const x1 = Math.min(window.innerWidth, Math.round(raw.x + raw.w));
     const y1 = Math.min(window.innerHeight, Math.round(raw.y + raw.h));
     return clampRect({ x: x0, y: y0, w: Math.max(MIN_BOX, x1 - x0), h: Math.max(MIN_BOX, y1 - y0) });
+  }
+
+  function safeCleanNoteRect(pageRectFn) {
+    try {
+      const p = window.__minnoteProjector;
+      if (p && typeof p.getCleanArea === 'function') {
+        const a = p.getCleanArea();
+        if (a && a.w >= MIN_BOX && a.h >= MIN_BOX) {
+          return clampRect(a);
+        }
+      }
+    } catch (_) {}
+    return safePageRect(pageRectFn);
   }
 
   function formatTime(ms) {
@@ -1379,6 +1408,8 @@
       if (micSwitch) micSwitch.classList.toggle('on', !!draft.mic);
       const curSwitch = bodyEl.querySelector('[data-switch="showCursor"]');
       if (curSwitch) curSwitch.classList.toggle('on', !!draft.showCursor);
+      const cleanSwitch = bodyEl.querySelector('[data-switch="cleanNote"]');
+      if (cleanSwitch) cleanSwitch.classList.toggle('on', !!draft.cleanNote);
       const camSwitch = bodyEl.querySelector('[data-switch="webcam"]');
       if (camSwitch) camSwitch.classList.toggle('on', !!draft.webcam);
       const mirSwitch = bodyEl.querySelector('[data-switch="webcamMirror"]');
@@ -1525,6 +1556,11 @@
               '<div class="mnrec-hint">Hiển thị vị trí chỉ bút/chuột trên bảng viết.</div></div>' +
               '<label class="mnrec-switch' + (draft.showCursor ? ' on' : '') + '" data-switch="showCursor"><input type="checkbox" id="mnrec-opt-cursor"' + (draft.showCursor ? ' checked' : '') + ' /><span class="mnrec-track"></span></label>' +
             '</div>' +
+            '<div class="mnrec-toggle-row">' +
+              '<div><div style="font-size:12.5px;font-weight:600;">Chế độ &quot;Chỉ Note&quot; (Ẩn thanh công cụ &amp; menu)</div>' +
+              '<div class="mnrec-hint">Tự cắt gọn trang viết &amp; Webcam; giữ nguyên khung hình sạch mỗi khi mở menu, Hình học hay Kho đề.</div></div>' +
+              '<label class="mnrec-switch' + (draft.cleanNote ? ' on' : '') + '" data-switch="cleanNote"><input type="checkbox" id="mnrec-opt-cleannote"' + (draft.cleanNote ? ' checked' : '') + ' /><span class="mnrec-track"></span></label>' +
+            '</div>' +
           '</div>';
 
         const micChk = bodyEl.querySelector('#mnrec-opt-mic');
@@ -1544,6 +1580,13 @@
         if (curChk) {
           curChk.addEventListener('change', function () {
             draft.showCursor = !!curChk.checked;
+            syncInPlaceSelections();
+          });
+        }
+        const cleanChk = bodyEl.querySelector('#mnrec-opt-cleannote');
+        if (cleanChk) {
+          cleanChk.addEventListener('change', function () {
+            draft.cleanNote = !!cleanChk.checked;
             syncInPlaceSelections();
           });
         }
@@ -2219,10 +2262,14 @@
     const fixMp4 = props.fixMp4;
     const docName = props.name || '';
 
+    let cleanNoteOn = !!cachedSettings.cleanNote;
+    let liveOn = !!(window.__minnoteProjector && typeof window.__minnoteProjector.isLiveStageOn === 'function' && window.__minnoteProjector.isLiveStageOn());
     let rect = clampRect(
-      saved && saved.w
-        ? { x: saved.x * window.innerWidth, y: saved.y * window.innerHeight, w: saved.w * window.innerWidth, h: saved.h * window.innerHeight }
-        : safePageRect(props.pageRect)
+      cleanNoteOn
+        ? safeCleanNoteRect(props.pageRect)
+        : (saved && saved.w
+          ? { x: saved.x * window.innerWidth, y: saved.y * window.innerHeight, w: saved.w * window.innerWidth, h: saved.h * window.innerHeight }
+          : safePageRect(props.pageRect))
     );
     const liveRectRef = { current: rect };
 
@@ -2240,17 +2287,42 @@
     let cropTargetEl = null;
     let destroyed = false;
     let nativeEventUnsub = null;
+    let liveStateUnsub = null;
     let setupDomBuilt = false;
+    let userEditedRect = false;
+
+    function disableCleanRecordFreeze() {
+      try {
+        if (window.__minnoteProjector && typeof window.__minnoteProjector.setCleanRecord === 'function') {
+          window.__minnoteProjector.setCleanRecord(false);
+        }
+      } catch (_) {}
+    }
 
     const root = document.createElement('div');
     root.className = 'mnrec-root';
     document.body.appendChild(root);
+
+    if (window.__minnoteProjector && typeof window.__minnoteProjector.onLiveStageState === 'function') {
+      liveStateUnsub = window.__minnoteProjector.onLiveStageState(function (open) {
+        if (destroyed) return;
+        liveOn = !!open;
+        syncSetupUI();
+      });
+    }
 
     // Sync settings from C# host quietly (only patches button state in place, ZERO DOM rebuild!)
     syncSettingsFromHost().then(function (res) {
       if (destroyed) return;
       if (res && res.settings && phase === 'select') {
         micOn = !!res.settings.mic;
+        if (!userEditedRect && typeof res.settings.cleanNote === 'boolean') {
+          cleanNoteOn = !!res.settings.cleanNote;
+          if (cleanNoteOn) {
+            rect = safeCleanNoteRect(props.pageRect);
+            liveRectRef.current = rect;
+          }
+        }
         syncSetupUI();
       }
     });
@@ -2337,12 +2409,14 @@
           '</div>' +
           '<div class="mnrec-bar" id="mnrec-setup-bar">' +
             '<div class="mnrec-seg">' +
-              '<button type="button" class="mnrec-ico-btn" data-act="preset-page" title="Vùng trang viết" aria-label="Vùng trang viết">' + SVG.region + '</button>' +
-              '<button type="button" class="mnrec-ico-btn" data-act="preset-whole" title="Cả cửa sổ" aria-label="Cả cửa sổ">' + SVG.whole + '</button>' +
+              '<button type="button" class="mnrec-ico-btn mnrec-pill-btn" data-act="preset-clean" data-tip="Chỉ Note: Chỉ quay trang viết &amp; Webcam, tự ẩn thanh công cụ và giữ nguyên khung sạch khi mở Menu, Hình học, Kho đề hay Cài đặt (giọng nói vẫn ghi liên tục)." aria-label="Chỉ Note">' + SVG.cleanNote + '<span>Chỉ Note</span></button>' +
+              '<button type="button" class="mnrec-ico-btn" data-act="preset-page" data-tip="Vùng trang viết: Quay vùng trang giấy đang mở (có thể kéo chỉnh tự do)." aria-label="Vùng trang viết">' + SVG.region + '</button>' +
+              '<button type="button" class="mnrec-ico-btn" data-act="preset-whole" data-tip="Cả cửa sổ: Quay toàn bộ giao diện MinNote gồm cả thanh công cụ." aria-label="Cả cửa sổ">' + SVG.whole + '</button>' +
             '</div>' +
             '<span class="mnrec-sep"></span>' +
             '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-mic" data-act="toggle-mic" title="Bật/tắt micro" aria-label="Micro">' + SVG.micOn + '</button>' +
             '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-webcam" data-act="toggle-webcam" title="Bật/tắt Webcam (chuột phải để tùy chỉnh)" aria-label="Webcam">' + SVG.camOff + '</button>' +
+            '<button type="button" class="mnrec-ico-btn mnrec-live-pill" id="mnrec-btn-live" data-act="toggle-live" data-tip="Live: Mở cửa sổ riêng chỉ hiện trang viết &amp; Webcam (tự ẩn thanh công cụ, menu) để chia sẻ lên Google Meet, Zoom, Teams hoặc OBS." aria-label="Live">' + SVG.live + '<span>Live</span></button>' +
             '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-settings" data-act="open-settings" title="Cài đặt quay, Webcam &amp; lưu trữ" aria-label="Cài đặt">' + SVG.settings + '</button>' +
             '<span class="mnrec-sep"></span>' +
             '<button type="button" class="mnrec-ico-btn cancel" data-act="cancel" title="Hủy (Esc)" aria-label="Hủy">' + SVG.close + '</button>' +
@@ -2408,6 +2482,11 @@
             }
             rect = clampRect({ x: x, y: y, w: w, h: h });
           }
+          userEditedRect = true;
+          if (cleanNoteOn) {
+            cleanNoteOn = false;
+            persistSettings({ cleanNote: false });
+          }
           liveRectRef.current = rect;
           syncSetupUI();
         });
@@ -2443,10 +2522,12 @@
       const areaEl = root.querySelector('#mnrec-area');
       const sizeEl = root.querySelector('#mnrec-size');
       const barEl = root.querySelector('#mnrec-setup-bar');
+      const cleanBtn = root.querySelector('[data-act="preset-clean"]');
       const pageBtn = root.querySelector('[data-act="preset-page"]');
       const wholeBtn = root.querySelector('[data-act="preset-whole"]');
       const micBtn = root.querySelector('#mnrec-btn-mic');
       const camBtn = root.querySelector('#mnrec-btn-webcam');
+      const liveBtn = root.querySelector('#mnrec-btn-live');
       const setBtn = root.querySelector('#mnrec-btn-settings');
 
       if (areaEl) {
@@ -2454,6 +2535,7 @@
         areaEl.style.top = r.y + 'px';
         areaEl.style.width = r.w + 'px';
         areaEl.style.height = r.h + 'px';
+        areaEl.classList.toggle('clean-note', cleanNoteOn);
         areaEl.classList.toggle('edge-l', r.x < 8);
         areaEl.classList.toggle('edge-t', r.y < 8);
         areaEl.classList.toggle('edge-r', r.x + r.w > window.innerWidth - 8);
@@ -2465,9 +2547,11 @@
       if (barEl) {
         barEl.style.left = anchor.left + 'px';
         barEl.style.top = anchor.top + 'px';
+        barEl.classList.toggle('tip-below', anchor.top < 120);
       }
-      if (pageBtn) pageBtn.classList.toggle('on', isPage);
-      if (wholeBtn) wholeBtn.classList.toggle('on', isWhole);
+      if (cleanBtn) cleanBtn.classList.toggle('on', cleanNoteOn);
+      if (pageBtn) pageBtn.classList.toggle('on', !cleanNoteOn && isPage);
+      if (wholeBtn) wholeBtn.classList.toggle('on', !cleanNoteOn && isWhole);
       if (micBtn) {
         micBtn.classList.toggle('on', micOn);
         micBtn.classList.toggle('mic-off', !micOn);
@@ -2481,6 +2565,12 @@
         camBtn.title = webcamOn
           ? 'Webcam: Đang bật (bấm để tắt • chuột phải để chọn camera/tách nền)'
           : 'Webcam: Đang tắt (bấm để bật • chuột phải để cài đặt camera)';
+      }
+      if (liveBtn) {
+        liveBtn.classList.toggle('on', liveOn);
+        liveBtn.setAttribute('data-tip', liveOn
+          ? 'Live đang bật: Đang phát cửa sổ "MinNote — Live" sạch không thanh công cụ. Bấm để tắt.'
+          : 'Live: Mở cửa sổ riêng chỉ hiện trang viết & Webcam (tự ẩn thanh công cụ, menu) để chia sẻ lên Google Meet, Zoom, Teams hoặc OBS.');
       }
       if (setBtn) {
         setBtn.title = 'Cài đặt quay, Webcam & lưu trữ (' + preset.label + ' • ' + curFps + 'fps)';
@@ -2504,6 +2594,7 @@
         if (handledStop) return;
         handledStop = true;
         cleanupNativeListener();
+        disableCleanRecordFreeze();
         webcamMgr.stop();
         activeRec = null;
         phase = 'saving';
@@ -2563,6 +2654,7 @@
           handleNativeStopped(data);
         } else if (evName === 'error') {
           cleanupNativeListener();
+          disableCleanRecordFreeze();
           activeRec = null;
           notify('Lỗi quay màn hình: ' + ((data && data.error) || 'Không xác định'));
           onClose();
@@ -2585,6 +2677,7 @@
         }, 20000);
       } catch (err) {
         cleanupNativeListener();
+        disableCleanRecordFreeze();
         phase = 'select';
         syncStopRef();
         buildSetupDom();
@@ -2592,15 +2685,21 @@
         return;
       }
 
+      if (cleanNoteOn && window.__minnoteProjector && typeof window.__minnoteProjector.setCleanRecord === 'function') {
+        window.__minnoteProjector.setCleanRecord(true);
+      }
+
       activeRec = {
         stop: function () {
           if (handledStop) return;
+          disableCleanRecordFreeze();
           callHost('REC_NATIVE_STOP', {}, 25000).then(function (data) {
             if (data && !data.alreadyStopping) {
               handleNativeStopped(data);
             }
           }).catch(function (err) {
             cleanupNativeListener();
+            disableCleanRecordFreeze();
             notify('Lỗi dừng quay: ' + String((err && err.message) || err));
             onClose();
           });
@@ -2818,6 +2917,7 @@
         try { displayStream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
         if (micStream) try { micStream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
         if (audioCtx) try { audioCtx.close(); } catch (_) {}
+        disableCleanRecordFreeze();
         webcamMgr.stop();
         removeCropTarget();
         activeRec = null;
@@ -2910,7 +3010,7 @@
         h: lockedRect.h / window.innerHeight,
         mic: micOn
       }));
-      persistSettings({ mic: micOn });
+      persistSettings({ mic: micOn, cleanNote: cleanNoteOn });
 
       const settings = Object.assign({}, DEFAULT_SETTINGS, cachedSettings);
       if (settings.webcam) {
@@ -2948,11 +3048,24 @@
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.getAttribute('data-act');
-      if (act === 'preset-page') {
+      if (act === 'preset-clean') {
+        userEditedRect = true;
+        cleanNoteOn = true;
+        persistSettings({ cleanNote: true });
+        rect = safeCleanNoteRect(props.pageRect);
+        liveRectRef.current = rect;
+        syncSetupUI();
+      } else if (act === 'preset-page') {
+        userEditedRect = true;
+        cleanNoteOn = false;
+        persistSettings({ cleanNote: false });
         rect = safePageRect(props.pageRect);
         liveRectRef.current = rect;
         syncSetupUI();
       } else if (act === 'preset-whole') {
+        userEditedRect = true;
+        cleanNoteOn = false;
+        persistSettings({ cleanNote: false });
         rect = wholeWindowRect();
         liveRectRef.current = rect;
         syncSetupUI();
@@ -2977,11 +3090,30 @@
           webcamMgr.stop();
         }
         syncSetupUI();
+      } else if (act === 'toggle-live') {
+        if (!isNativeHost()) {
+          notify('Cửa sổ "Live" khả dụng trên ứng dụng MinNote Desktop (Windows).');
+          return;
+        }
+        const nextLive = !liveOn;
+        if (window.__minnoteProjector && typeof window.__minnoteProjector.setLiveStage === 'function') {
+          window.__minnoteProjector.setLiveStage(nextLive);
+          liveOn = nextLive;
+          if (!nextLive) notify('Đã tắt cửa sổ Live.');
+        }
+        syncSetupUI();
       } else if (act === 'open-settings') {
         openSettingsModal('storage', function (updated) {
           if (updated) {
             micOn = !!updated.mic;
             webcamOn = !!updated.webcam;
+            if (typeof updated.cleanNote === 'boolean' && updated.cleanNote !== cleanNoteOn) {
+              cleanNoteOn = !!updated.cleanNote;
+              if (cleanNoteOn) {
+                rect = safeCleanNoteRect(props.pageRect);
+                liveRectRef.current = rect;
+              }
+            }
           }
           syncSetupUI();
         });
@@ -3025,6 +3157,11 @@
           nativeEventUnsub();
           nativeEventUnsub = null;
         }
+        if (liveStateUnsub) {
+          liveStateUnsub();
+          liveStateUnsub = null;
+        }
+        disableCleanRecordFreeze();
         if (activeRec) {
           try { activeRec.stop(); } catch (_) {}
         }
@@ -3043,6 +3180,22 @@
     mount: mountRecorder,
     openSettings: openSettingsModal,
     isNativeHost: isNativeHost,
+    toggleLive: function () {
+      const p = window.__minnoteProjector;
+      if (!isNativeHost()) {
+        if (typeof window.showToast === 'function') {
+          window.showToast('Cửa sổ "Live" khả dụng trên ứng dụng MinNote Desktop (Windows).');
+        }
+        return false;
+      }
+      if (!p || typeof p.setLiveStage !== 'function') return false;
+      const next = !(typeof p.isLiveStageOn === 'function' && p.isLiveStageOn());
+      p.setLiveStage(next);
+      if (!next && typeof window.showToast === 'function') {
+        window.showToast('Đã tắt cửa sổ Live.');
+      }
+      return next;
+    },
     getSettings: function () { return Object.assign({}, cachedSettings); },
     syncSettings: syncSettingsFromHost,
     videoFolderAdapter: {
