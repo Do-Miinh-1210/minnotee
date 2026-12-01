@@ -69,9 +69,9 @@ namespace MinNote.Views
             _installHandler = installHandler ?? throw new ArgumentNullException(nameof(installHandler));
             _autoStartDelaySeconds = autoStartDelaySeconds;
 
-            double maxWinHeight = Math.Max(400, Math.Min(600, SystemParameters.WorkArea.Height - 72));
+            double maxWinHeight = Math.Max(420, Math.Min(640, SystemParameters.WorkArea.Height - 72));
             MaxHeight = maxWinHeight;
-            NotesScrollViewer.MaxHeight = Math.Max(140, maxWinHeight - 310);
+            NotesScrollViewer.MaxHeight = Math.Max(120, maxWinHeight - 360);
 
             string cleanNotes = FormatReleaseNotes(update.ReleaseNotes);
             string sizeLabel = update.FileSize > 0
@@ -160,6 +160,7 @@ namespace MinNote.Views
             s = Regex.Replace(s, @"<!--[\s\S]*?-->", "");
             s = Regex.Replace(s, @"^\s*#{1,6}\s*", "", RegexOptions.Multiline);
             s = s.Replace("**", "").Replace("`", "");
+            s = Regex.Replace(s, @"(?<!\*)\*([^\*\n]+)\*(?!\*)", "$1");
             s = Regex.Replace(s, @"\n{3,}", "\n\n");
             return s.Trim();
         }

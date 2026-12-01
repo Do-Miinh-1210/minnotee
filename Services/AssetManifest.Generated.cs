@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-12-01T11:50:02.807Z";
+        public const string GeneratedUtc = "2026-12-01T12:26:13.129Z";
         public const int FileCount = 137;
         public const string PakSha256 = "e09743f4470174a6e50deb062b7c2e467f01c6bd575f6b1f6d33bc1ada166825";
 
