@@ -56,7 +56,8 @@ test('có đúng 10 mẫu mới, id mn-* duy nhất, đủ tên/emoji/cỡ', () 
   for (const p of P.PRESETS) {
     assert.match(p.id, /^mn-[a-z]+$/);
     assert.ok(p.name && p.nameEn && p.emoji, p.id);
-    assert.ok(p.base >= 20 && p.base <= 48, `${p.id} base ${p.base}`);
+    if (P.isHandArt(p.id)) assert.strictEqual(p.base, 64, `${p.id} cùng cỡ Tay cầm bút`);
+    else assert.ok(p.base >= 20 && p.base <= 48, `${p.id} base ${p.base}`);
     assert.ok(Object.isFrozen(p) && Object.isFrozen(p.tip), `${p.id} immutable`);
   }
   assert.deepStrictEqual(P.IDS, ['mn-pencil', 'mn-fountain', 'mn-highlighter', 'mn-chalk', 'mn-ruler',
@@ -100,14 +101,16 @@ test('cỡ theo Cài đặt (Nhỏ/Vừa/To/Rất to) cùng tỉ lệ Tay cầm 
     const sizes = SCALES.map((s) => P.sizeFor(id, s));
     for (let i = 1; i < sizes.length; i += 1) assert.ok(sizes[i] > sizes[i - 1], `${id} grows: ${sizes}`);
     assert.strictEqual(sizes[0], P.get(id).base);
-    assert.ok(Math.round(sizes[3] * 2) <= 124, `${id} @2x vẫn ≤ 124 px vật lý`);
+    if (P.isHandArt(id)) assert.deepStrictEqual(sizes, [64, 76, 88, 100], `${id} cùng bậc cỡ Tay cầm bút`);
+    else assert.ok(Math.round(sizes[3] * 2) <= 124, `${id} @2x vẫn ≤ 124 px vật lý`);
   }
   assert.strictEqual(P.sizeFor('handPen', 1), 0);
 });
 
 test('hotspot = đầu bút, kẹp trong ảnh, đúng vùng theo loại', () => {
   const where = {
-    pen: ['mn-pencil', 'mn-fountain', 'mn-highlighter', 'mn-chalk', 'mn-ruler', 'mn-compass'],
+    hand: ['mn-pencil', 'mn-fountain', 'mn-highlighter', 'mn-chalk'],
+    pen: ['mn-ruler', 'mn-compass'],
     center: ['mn-crosshair', 'mn-laser'],
     lens: ['mn-magnifier'],
     top: ['mn-finger']
@@ -117,9 +120,11 @@ test('hotspot = đầu bút, kẹp trong ảnh, đúng vùng theo loại', () =>
       const size = P.sizeFor(id, s);
       const h = P.hotspot(id, size);
       assert.ok(h.x >= 0 && h.y >= 0 && h.x <= size - 1 && h.y <= size - 1, `${id}@${s} ${JSON.stringify(h)}`);
-      assert.strictEqual(h.x, Math.round((P.get(id).tip[0] / P.VB) * size));
+      const vb = P.get(id).vb || P.VB;
+      assert.strictEqual(h.x, Math.round((P.get(id).tip[0] / vb) * size));
       const fx = h.x / size;
       const fy = h.y / size;
+      if (where.hand.includes(id)) assert.ok(fx < 0.03 && fy < 0.08, `${id} đầu dụng cụ góc trái-trên như Tay cầm bút`);
       if (where.pen.includes(id)) assert.ok(fx < 0.15 && fy > 0.8, `${id} đầu bút góc trái-dưới`);
       if (where.center.includes(id)) assert.ok(Math.abs(fx - 0.5) < 0.04 && Math.abs(fy - 0.5) < 0.04, `${id} tâm`);
       if (where.lens.includes(id)) assert.ok(fx < 0.45 && fy < 0.45, `${id} tâm kính`);
@@ -131,8 +136,27 @@ test('hotspot = đầu bút, kẹp trong ảnh, đúng vùng theo loại', () =>
   assert.deepStrictEqual(P.hotspot('mn-pencil', 1), { x: 0, y: 0 });
 });
 
+test('4 dụng cụ viết là ảnh bàn tay cầm dụng cụ: tệp có thật, PNG 330×330, icon 96×96', () => {
+  const pngSize = (file) => {
+    const b = fs.readFileSync(path.join(ASSETS, '..', file));
+    assert.strictEqual(b.toString('latin1', 1, 4), 'PNG', file);
+    return [b.readUInt32BE(16), b.readUInt32BE(20)];
+  };
+  for (const id of ['mn-pencil', 'mn-fountain', 'mn-highlighter', 'mn-chalk']) {
+    const p = P.get(id);
+    assert.ok(P.isHandArt(id), id);
+    assert.match(p.src, /^\.\/assets\/hand-[a-z]+-cursor\.png$/);
+    assert.deepStrictEqual(pngSize(p.src), [330, 330], p.src);
+    assert.deepStrictEqual(pngSize(p.icon), [96, 96], p.icon);
+    assert.strictEqual(P.imageUrl(id), p.src);
+    assert.strictEqual(P.iconUrl(id), p.icon);
+    assert.strictEqual(P.svg(id, 36, 36), '', `${id} không còn SVG cây bút trơn`);
+  }
+  assert.ok(!P.isHandArt('mn-ruler') && P.imageUrl('mn-ruler', 36).startsWith('data:image/svg+xml'));
+});
+
 test('SVG hợp lệ: đủ viewBox, mọi #id được tham chiếu đều khai báo, không NaN/undefined', () => {
-  for (const id of P.IDS) {
+  for (const id of P.IDS.filter((x) => !P.isHandArt(x))) {
     const svg = P.svg(id, 36, 36);
     assert.ok(svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 48 48">'), id);
     assert.ok(svg.endsWith('</svg>'), id);
@@ -215,9 +239,12 @@ test('setPreset lưu lựa chọn, từ chối id lạ; CSS/metrics dùng hotspo
   assert.strictEqual(st.getItem('cursor'), 'mn-laser');
   assert.strictEqual(env.H.setPreset('mn-bogus'), null);
   assert.strictEqual(st.getItem('cursor'), 'mn-laser');
-  const css = env.H.getNativeCursorCss(1, 'mn-pencil');
-  const h = P.hotspot('mn-pencil', 36);
+  const css = env.H.getNativeCursorCss(1, 'mn-ruler');
+  const h = P.hotspot('mn-ruler', 38);
   assert.ok(css.startsWith('url("data:image/svg+xml') && css.endsWith(`") ${h.x} ${h.y}, default`), css);
+  // Ảnh tay cầm bút chì chưa thu nhỏ được (không có canvas) ⇒ tạm dùng Tay cầm bút, không rơi về con trỏ mặc định.
+  const handFallback = env.H.getNativeCursorCss(1, 'mn-pencil');
+  assert.ok(handFallback.includes(encodeURIComponent('viewBox="0 0 290 330"')), handFallback.slice(0, 80));
   const info = env.H.getTabletCursorInfo(3, 'mn-crosshair');
   assert.deepStrictEqual([info.w, info.hotX, info.hotY], [47, 24, 24]);
   const m = env.H.getNativeTipMetrics(2, 'mn-finger');
@@ -233,6 +260,12 @@ test('DPI cao bị kẹp ≤124 px: con trỏ chuột và hình rê bút cùng c
     for (const id of P.IDS) {
       const e = P.cursorEntry(id, 3);
       const m = P.tipMetrics(id, 3);
+      if (P.isHandArt(id)) {
+        // Node không có canvas ⇒ chưa có ảnh con trỏ thu nhỏ; vẫn kiểm cỡ hình rê bút đã bị kẹp
+        assert.strictEqual(e, null, `${id} chưa nạp ảnh`);
+        assert.ok(m.w * 3 <= 124 + 1e-9, `${id} ${m.w * 3}px`);
+        continue;
+      }
       assert.ok(e.physW <= 124, `${id} ${e.physW}px`);
       assert.ok(Math.abs(m.w - e.physW / e.dpr) < 1e-9, `${id} tip ${m.w} vs cursor ${e.physW / e.dpr}`);
       assert.ok(Math.abs(m.nibX - e.hotX) <= 0.5 && Math.abs(m.nibY - e.hotY) <= 0.5, `${id} nib lệch hotspot`);

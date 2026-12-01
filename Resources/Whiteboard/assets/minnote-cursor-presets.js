@@ -16,9 +16,12 @@
  * =============================================================================
  */
 /**
- * MinNote — 10 mẫu con trỏ chuột vẽ bằng SVG (bên cạnh "Tay cầm bút").
+ * MinNote — 10 mẫu con trỏ chuột (bên cạnh "Tay cầm bút").
+ * - 4 dụng cụ viết (bút chì, bút máy, bút dạ quang, phấn) là ẢNH BÀN TAY THẬT ĐANG CẦM dụng cụ
+ *   (assets/hand-*-cursor.png 330×330, tạo bằng scripts/build_hand_tool_cursors.py), cùng cỡ với Tay cầm bút.
+ * - 6 mẫu còn lại vẽ bằng SVG (viewBox 48×48).
  * - Mỗi mẫu: id `mn-*`, tên Việt/Anh, emoji cho thông báo, cỡ gốc (CSS px ở cỡ "Nhỏ"),
- *   điểm nóng `tip` (toạ độ viewBox 48×48) đặt đúng đầu bút / tâm ngắm.
+ *   điểm nóng `tip` (toạ độ trong khung `vb`) đặt đúng đầu bút / tâm ngắm.
  * - Nét tối + viền trắng (halo) + mép mờ: rõ trên nền sáng lẫn nền tối.
  * - "Cỡ con trỏ" trong Cài đặt nhân cùng tỉ lệ với Tay cầm bút (64/76/88/100 ÷ 64).
  * - Lựa chọn lưu ở localStorage "cursor" (chung khoá với bảng viết), kiểm hợp lệ khi đọc.
@@ -38,15 +41,21 @@
   const MAX_PHYS_PX = 124; // Windows/WebView2 bỏ con trỏ > 128 px vật lý
   const HAND_HEIGHTS = [64, 76, 88, 100]; // Nhỏ / Vừa / To / Rất to của Tay cầm bút
   const INK = '#0f172a';
-  const PEN_ROT = 'rotate(-45 3 45)'; // bút vẽ ngang (đầu bút trái) rồi xoay chéo, đầu bút giữ nguyên tại (3,45)
+  const HAND_VB = 330;          // khung ảnh tay cầm dụng cụ (vuông, đệm trong suốt bên phải)
+  const HAND_TIP = [1, 18];     // đầu dụng cụ trên ảnh tay (trùng trục bút của Tay cầm bút)
+  const HAND_BASE = HAND_HEIGHTS[0];
 
   /** Lớp nền chung: mép mờ + viền trắng quanh hình bóng `#s` (khai báo trong defs). */
   const HALO =
     '<use href="#s" fill="none" stroke="rgba(15,23,42,.28)" stroke-width="5" stroke-linejoin="round"/>' +
     '<use href="#s" fill="#fff" stroke="#fff" stroke-width="3.2" stroke-linejoin="round"/>';
 
-  function penArt(silhouette, body, defs) {
-    return `<defs>${defs || ''}<path id="s" d="${silhouette}"/></defs><g transform="${PEN_ROT}">${HALO}${body}</g>`;
+  /** Mẫu ảnh "bàn tay cầm dụng cụ": cùng cỡ & cách cầm với Tay cầm bút. */
+  function handTool(id, name, nameEn, emoji, file) {
+    return {
+      id, name, nameEn, emoji, base: HAND_BASE, tip: HAND_TIP, vb: HAND_VB,
+      src: `./assets/hand-${file}-cursor.png`, icon: `./assets/hand-${file}-icon.png`
+    };
   }
 
   function rulerTicks() {
@@ -60,47 +69,6 @@
   }
 
   const ART = {
-    'mn-pencil': penArt(
-      'M3 45L14 41H54.5a2 2 0 0 1 2 2V47a2 2 0 0 1-2 2H14Z',
-      `<path d="M3 45L14 41V49Z" fill="#f6d2a8" stroke="${INK}" stroke-width="1.1" stroke-linejoin="round"/>` +
-      '<path d="M3 45L7.4 43.4V46.6Z" fill="#1e293b"/>' +
-      `<rect x="14" y="41" width="32" height="8" fill="#facc15" stroke="${INK}" stroke-width="1.1"/>` +
-      '<path d="M14 43.7H46M14 46.3H46" stroke="#ca8a04" stroke-width=".8"/>' +
-      '<path d="M15 42.1H45" stroke="#fef9c3" stroke-width=".9"/>' +
-      `<rect x="46" y="40.6" width="5" height="8.8" fill="#cbd5e1" stroke="${INK}" stroke-width="1.1"/>` +
-      '<path d="M47.7 40.9V49.1M49.3 40.9V49.1" stroke="#64748b" stroke-width=".7"/>' +
-      `<path d="M51 40.8H54.5a2 2 0 0 1 2 2V47.2a2 2 0 0 1-2 2H51Z" fill="#f9a8d4" stroke="${INK}" stroke-width="1.1"/>`
-    ),
-    'mn-fountain': penArt(
-      'M3 45L9 42.2L16 41.3V40.3H49.5A4.7 4.7 0 0 1 49.5 49.7H16V48.7L9 47.8Z',
-      `<path d="M3 45L9 42.2L16.5 41.4V48.6L9 47.8Z" fill="url(#g)" stroke="${INK}" stroke-width="1.05" stroke-linejoin="round"/>` +
-      '<path d="M3.9 45H11" stroke="#78350f" stroke-width=".9" stroke-linecap="round"/>' +
-      '<circle cx="11.8" cy="45" r=".95" fill="#78350f"/>' +
-      `<rect x="16" y="41.3" width="7" height="7.4" rx="1" fill="#111827" stroke="${INK}" stroke-width="1.05"/>` +
-      `<path d="M23 40.3H49.5A4.7 4.7 0 0 1 49.5 49.7H23Z" fill="url(#b)" stroke="${INK}" stroke-width="1.1"/>` +
-      `<rect x="24" y="40.3" width="2.2" height="9.4" fill="#f59e0b" stroke="${INK}" stroke-width=".6"/>` +
-      '<path d="M28 42.2H48" stroke="#93c5fd" stroke-width=".9" stroke-linecap="round"/>' +
-      `<path d="M30 39.6H46.5a1 1 0 0 1 0 2H30Z" fill="#e2e8f0" stroke="${INK}" stroke-width=".8"/>`,
-      '<linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fde68a"/><stop offset="1" stop-color="#d97706"/></linearGradient>' +
-      '<linearGradient id="b" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#1e3a8a"/></linearGradient>'
-    ),
-    'mn-highlighter': penArt(
-      'M3 43.4L9 42V41H13V39.5H49a2.5 2.5 0 0 1 2.5 2.5V48a2.5 2.5 0 0 1-2.5 2.5H13V49H9V48L3 46.6Z',
-      `<path d="M3 43.4L9.3 42V48L3 46.6Z" fill="#ecfc5a" stroke="${INK}" stroke-width="1.05" stroke-linejoin="round"/>` +
-      `<rect x="9" y="41" width="4.4" height="8" fill="#65a30d" stroke="${INK}" stroke-width="1.05"/>` +
-      `<path d="M13 39.5H49a2.5 2.5 0 0 1 2.5 2.5V48a2.5 2.5 0 0 1-2.5 2.5H13Z" fill="url(#h)" stroke="${INK}" stroke-width="1.1"/>` +
-      `<rect x="13" y="39.5" width="8" height="11" fill="#4d7c0f" stroke="${INK}" stroke-width="1.1"/>` +
-      '<path d="M24 41.7H48" stroke="#f7fee7" stroke-width="1.2" stroke-linecap="round"/>',
-      '<linearGradient id="h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9f99d"/><stop offset="1" stop-color="#84cc16"/></linearGradient>'
-    ),
-    'mn-chalk': penArt(
-      'M3 45C3 43.2 5.2 41.6 8.5 41.3H41a1.6 3.7 0 0 1 0 7.4H8.5C5.2 48.4 3 46.8 3 45Z',
-      '<path d="M3 45C3 43.2 5.2 41.6 8.5 41.3H41a1.6 3.7 0 0 1 0 7.4H8.5C5.2 48.4 3 46.8 3 45Z" fill="#f8fafc" stroke="#475569" stroke-width="1.1"/>' +
-      '<path d="M9 46.6H41V48.6H8.5C7 48.5 6 48.1 5.4 47.6Z" fill="#e2e8f0"/>' +
-      '<ellipse cx="41" cy="45" rx="1.6" ry="3.7" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>' +
-      '<path d="M14 43.1H20M24 44.3H31M18 46H23" stroke="#cbd5e1" stroke-width=".7" stroke-linecap="round"/>' +
-      '<circle cx="5.5" cy="50" r=".9" fill="#94a3b8"/><circle cx="9" cy="51.3" r=".7" fill="#94a3b8"/>'
-    ),
     'mn-ruler':
       '<defs><path id="s" d="M3 41.5H57V47.5H3Z"/></defs><g transform="rotate(-45 3 41.5)">' + HALO +
       `<path d="M3 41.5H57V47.5H3Z" fill="#a5f3fc" stroke="${INK}" stroke-width="1.1" stroke-linejoin="miter"/>` +
@@ -167,12 +135,12 @@
       '<path d="M17.5 42.2H34" stroke="#93c5fd" stroke-width=".9" stroke-linecap="round"/>'
   };
 
-  /** @type {ReadonlyArray<{id:string,name:string,nameEn:string,emoji:string,base:number,tip:[number,number]}>} */
+  /** @type {ReadonlyArray<{id:string,name:string,nameEn:string,emoji:string,base:number,tip:[number,number],vb?:number,src?:string,icon?:string}>} */
   const PRESETS = Object.freeze([
-    { id: 'mn-pencil', name: 'Bút chì', nameEn: 'Pencil', emoji: '✏️', base: 36, tip: [3, 45] },
-    { id: 'mn-fountain', name: 'Bút máy', nameEn: 'Fountain pen', emoji: '🖋️', base: 36, tip: [3, 45] },
-    { id: 'mn-highlighter', name: 'Bút dạ quang', nameEn: 'Highlighter', emoji: '🖍️', base: 36, tip: [3, 45] },
-    { id: 'mn-chalk', name: 'Phấn bảng', nameEn: 'Chalk', emoji: '🧑‍🏫', base: 34, tip: [3, 45] },
+    handTool('mn-pencil', 'Bút chì', 'Pencil', '✏️', 'pencil'),
+    handTool('mn-fountain', 'Bút máy', 'Fountain pen', '🖋️', 'fountain'),
+    handTool('mn-highlighter', 'Bút dạ quang', 'Highlighter', '🖍️', 'highlighter'),
+    handTool('mn-chalk', 'Phấn bảng', 'Chalk', '🧑‍🏫', 'chalk'),
     { id: 'mn-ruler', name: 'Thước kẻ', nameEn: 'Ruler', emoji: '📏', base: 38, tip: [3, 41.5] },
     { id: 'mn-compass', name: 'Compa', nameEn: 'Compass', emoji: '📐', base: 38, tip: [5, 46] },
     { id: 'mn-crosshair', name: 'Tâm ngắm chữ thập', nameEn: 'Crosshair', emoji: '🎯', base: 30, tip: [24, 24] },
@@ -190,6 +158,10 @@
   const HAND_TOAST = '✍ Con trỏ chuột: Tay cầm bút (chỉnh cỡ trong Cài đặt)';
 
   function get(id) { return BY_ID.get(id) || null; }
+  /** Cạnh khung toạ độ của mẫu (330 cho ảnh tay, 48 cho SVG). */
+  function vbOf(p) { return p.vb || VB; }
+  /** Mẫu là ảnh PNG bàn tay cầm dụng cụ? */
+  function isHandArt(id) { const p = get(id); return !!(p && p.src); }
   function has(id) { return BY_ID.has(id); }
   function isImageCursor(kind) { return kind === HAND_ID || has(kind); }
 
@@ -240,12 +212,13 @@
     if (!p || !(size > 0)) return null;
     const max = Math.max(0, Math.floor(size) - 1);
     const clamp = (v) => Math.max(0, Math.min(max, Math.round(v)));
-    return { x: clamp((p.tip[0] / VB) * size), y: clamp((p.tip[1] / VB) * size) };
+    return { x: clamp((p.tip[0] / vbOf(p)) * size), y: clamp((p.tip[1] / vbOf(p)) * size) };
   }
 
+  /** SVG của mẫu vẽ vector; '' với mẫu ảnh tay (dùng imageUrl). */
   function svg(id, w, h) {
     const p = get(id);
-    if (!p) return '';
+    if (!p || p.src) return '';
     const W = Number((w || VB).toFixed(2));
     const H = Number((h || w || VB).toFixed(2));
     return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${VB} ${VB}">${ART[id]}</svg>`;
@@ -253,6 +226,13 @@
 
   function svgUrl(id, w, h) {
     return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg(id, w, h));
+  }
+
+  /** Nguồn ảnh của mẫu: PNG bàn tay cầm dụng cụ, hoặc SVG data-URL. */
+  function imageUrl(id, w, h) {
+    const p = get(id);
+    if (!p) return '';
+    return p.src || svgUrl(id, w, h);
   }
 
   // ---------------------------------------------------------------------------
@@ -274,7 +254,7 @@
         entryCache.clear();
         readyHandlers.forEach((fn) => { try { fn(id); } catch (_) {} });
       };
-      rec.img.src = svgUrl(id, 192, 192);
+      rec.img.src = imageUrl(id, 192, 192);
     }
     return rec;
   }
@@ -324,6 +304,8 @@
     if (entryCache.has(key)) return entryCache.get(key);
     const hot = hotspot(id, eff);
     const png = rasterize(rec, phys);
+    // Ảnh tay 330 px chưa thu nhỏ thì quá cỡ con trỏ (> 128 px) ⇒ tạm dùng con trỏ mặc định đến khi ảnh nạp xong
+    if (!png && isHandArt(id)) return null;
     const url = png || svgUrl(id, eff, eff);
     const dprStr = Number(dpr.toFixed(2));
     const css = (png && dpr > 1.01)
@@ -338,7 +320,7 @@
     const p = get(id);
     if (!p) return null;
     const s = effectiveSize(id, scale).eff;
-    return { w: s, h: s, nibX: (p.tip[0] / VB) * s, nibY: (p.tip[1] / VB) * s };
+    return { w: s, h: s, nibX: (p.tip[0] / vbOf(p)) * s, nibY: (p.tip[1] / vbOf(p)) * s };
   }
 
   /** Vẽ mẫu tại gốc toạ độ hiện tại của ctx (đầu bút trùng (0,0)) — dùng khi rê bút cảm ứng. */
@@ -351,8 +333,9 @@
   }
 
   function iconUrl(id) {
-    if (!has(id)) return '';
-    if (!iconCache.has(id)) iconCache.set(id, svgUrl(id, 28, 28));
+    const p = get(id);
+    if (!p) return '';
+    if (!iconCache.has(id)) iconCache.set(id, p.icon || p.src || svgUrl(id, 28, 28));
     return iconCache.get(id);
   }
 
@@ -377,6 +360,8 @@
     hotspot,
     svg,
     svgUrl,
+    imageUrl,
+    isHandArt,
     ensureImage,
     onImageReady,
     cursorEntry,
