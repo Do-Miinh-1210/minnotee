@@ -117,6 +117,7 @@ public static class LicenseGate
                 or "TOGGLE_FULLSCREEN"
                 or "PROJECTOR_SET_ON"
                 or "PROJECTOR_SET_AREA"
+                or "PROJECTOR_SNAPSHOT"
                 or "PERSIST_HOST_REPLY"
                 or "PERSIST_DIRTY_STATE"
                 or "MN_CAPABILITY_GET" => null,

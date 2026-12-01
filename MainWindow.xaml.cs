@@ -1140,7 +1140,7 @@ namespace MinNote
                     {
                         Close();
                     }
-                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA")
+                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT")
                     {
                         HandleProjectorMessage(msgType, root);
                     }
@@ -3159,7 +3159,13 @@ namespace MinNote
                 _projector.SetPageOnly(on);
                 return;
             }
-            _projector.SetArea(TryReadProjectorArea(root));
+            static bool Flag(JsonElement r, string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
+            if (msgType == "PROJECTOR_SNAPSHOT")
+            {
+                _projector.Snapshot(Flag(root, "freeze"));
+                return;
+            }
+            _projector.SetArea(TryReadProjectorArea(root), Flag(root, "frozen"));
         }
 
         private static Rect? TryReadProjectorArea(JsonElement root)

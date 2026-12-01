@@ -24,6 +24,7 @@ using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using MinNote.Services;
@@ -117,6 +118,27 @@ namespace MinNote.Views
         [DllImport("gdi32.dll")]
         private static extern uint GetPixel(IntPtr hdc, int x, int y);
 
+        private const uint SRCCOPY = 0x00CC0020;
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int w, int h);
+
+        [DllImport("gdi32.dll")]
+        private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
+
+        [DllImport("gdi32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        private static extern bool BitBlt(IntPtr dst, int x, int y, int w, int h, IntPtr src, int sx, int sy, uint rop);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteDC(IntPtr hdc);
+
+        [DllImport("gdi32.dll")]
+        private static extern bool DeleteObject(IntPtr obj);
+
         private readonly Window _owner;
         private readonly Func<FrameworkElement?> _getSurface;
         private readonly Action<string> _log;
@@ -139,6 +161,9 @@ namespace MinNote.Views
         private IntPtr _monitor;
         private bool _pageOnly;
         private Rect? _areaCss;
+        private bool _frozen;                    // menu / bảng công cụ đè vùng viết ⇒ TV giữ ảnh sạch
+        private BitmapSource? _snapshot;         // ảnh vùng viết chụp lúc bảng còn sạch
+        private System.Windows.Controls.Image? _snapImage;
         private bool _duplicatePromptShown;
         private bool _disposed;
 
@@ -167,13 +192,67 @@ namespace MinNote.Views
             Refresh();
         }
 
-        /// <summary>Vùng trang viết theo px CSS (= DIP của WebView vì ZoomFactor luôn = 1); null ⇒ TV để màn đen.</summary>
-        public void SetArea(Rect? areaCss)
+        /// <summary>
+        /// Vùng trang viết theo px CSS (= DIP của WebView vì ZoomFactor luôn = 1); null ⇒ TV để màn đen.
+        /// frozen ⇒ đang có menu/bảng công cụ đè lên vùng viết: TV giữ ảnh chụp sạch gần nhất.
+        /// </summary>
+        public void SetArea(Rect? areaCss, bool frozen = false)
         {
             if (_disposed) return;
             _areaCss = areaCss is { Width: >= 1, Height: >= 1 } ? areaCss : null;
+            _frozen = frozen;
             UpdateThumbnail();
         }
+
+        /// <summary>
+        /// Chụp vùng viết ngay lúc bảng còn sạch (trang web gọi khi người dùng vừa nhấn vào giao diện điều khiển,
+        /// trước khi menu kịp hiện). freeze ⇒ TV chuyển ngay sang ảnh này, khỏi lộ menu/bảng công cụ.
+        /// </summary>
+        public void Snapshot(bool freeze)
+        {
+            if (_disposed || _win == null || _snapImage == null || !TryGetSourceRect(out RECT rel)) return;
+            if (!GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr)) return;
+            var shot = CaptureScreen(wr.Left + rel.Left, wr.Top + rel.Top, rel.Right - rel.Left, rel.Bottom - rel.Top);
+            if (shot == null)
+            {
+                _log("[Projector] Chụp vùng viết lỗi");
+                return;
+            }
+            _snapshot = shot;
+            _snapImage.Source = shot;
+            if (freeze) _frozen = true;
+            UpdateThumbnail();
+        }
+
+        /// <summary>Chụp một vùng màn hình (px vật lý) thành ảnh WPF; null nếu lỗi.</summary>
+        private static BitmapSource? CaptureScreen(int x, int y, int w, int h)
+        {
+            if (w <= 0 || h <= 0) return null;
+            IntPtr screen = GetDC(IntPtr.Zero);
+            if (screen == IntPtr.Zero) return null;
+            IntPtr mem = CreateCompatibleDC(screen);
+            IntPtr bmp = CreateCompatibleBitmap(screen, w, h);
+            try
+            {
+                if (mem == IntPtr.Zero || bmp == IntPtr.Zero) return null;
+                IntPtr old = SelectObject(mem, bmp);
+                bool ok = BitBlt(mem, 0, 0, w, h, screen, x, y, SRCCOPY);
+                SelectObject(mem, old);
+                if (!ok) return null;
+                var src = Imaging.CreateBitmapSourceFromHBitmap(bmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                src.Freeze();
+                return src;
+            }
+            finally
+            {
+                if (bmp != IntPtr.Zero) DeleteObject(bmp);
+                if (mem != IntPtr.Zero) DeleteDC(mem);
+                ReleaseDC(IntPtr.Zero, screen);
+            }
+        }
+
+        /// <summary>Thuần logic: TV hiện ảnh đóng băng thay cho hình trực tiếp khi nào.</summary>
+        public static bool ShowsSnapshot(bool frozen, bool hasSnapshot, bool hasArea) => frozen && hasSnapshot && hasArea;
 
         /// <summary>Thuần logic: đặt nguồn (sw×sh) vừa khít khung (dw×dh), giữ tỉ lệ, căn giữa (viền đen hai bên).</summary>
         public static (int X, int Y, int W, int H) FitRect(int sw, int sh, int dw, int dh)
@@ -291,6 +370,10 @@ namespace MinNote.Views
                 SetWindowPos(h, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
             };
             win.SizeChanged += (_, _) => UpdateThumbnail();
+            // Ảnh đóng băng (vẽ dưới hình DWM; chỉ hiện khi hình DWM tạm ẩn). Uniform = cùng cách căn như FitRect.
+            _snapImage = new System.Windows.Controls.Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+            RenderOptions.SetBitmapScalingMode(_snapImage, BitmapScalingMode.HighQuality);
+            win.Content = _snapImage;
             _monitor = mon.Handle;
             _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height);
             win.Show();
@@ -355,6 +438,10 @@ namespace MinNote.Views
                 SetBackground(0x000000);
             }
             _destClient = props.rcDestination;
+
+            bool still = ShowsSnapshot(_frozen, _snapshot != null, _srcRel != null);
+            if (still) props.fVisible = false;
+            if (_snapImage != null) _snapImage.Visibility = still ? Visibility.Visible : Visibility.Collapsed;
 
             int hr = DwmUpdateThumbnailProperties(_thumb, ref props);
             if (hr != 0) _log($"[Projector] DwmUpdateThumbnailProperties lỗi 0x{hr:X8}");
@@ -435,7 +522,8 @@ namespace MinNote.Views
         {
             if (_disposed || _cursor == null || _winHwnd == IntPtr.Zero) return;
             EnforceBounds();
-            if (_srcRel is not RECT rel || !GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr))
+            bool still = ShowsSnapshot(_frozen, _snapshot != null, _srcRel != null);
+            if (still || _srcRel is not RECT rel || !GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr))
             {
                 _cursor.Hide();
                 return;
@@ -563,6 +651,9 @@ namespace MinNote.Views
             _cursor?.Dispose();
             _cursor = null;
             _srcRel = null;
+            _frozen = false;
+            _snapshot = null;
+            _snapImage = null;
             if (_thumb != IntPtr.Zero)
             {
                 DwmUnregisterThumbnail(_thumb);

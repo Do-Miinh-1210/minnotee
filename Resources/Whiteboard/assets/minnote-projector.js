@@ -18,11 +18,42 @@
 // Cầu nối "Máy chiếu: chỉ hiện trang giấy" cho bản Windows (WebView2).
 // Bundle đọc window.__minnoteProjector làm platform.projector { setOn(bool), setArea({x,y,w,h}|null) };
 // host WPF (ProjectorController) mở màn hình chiếu trên TV và chỉ chiếu đúng vùng trang viết.
+// Menu / bảng công cụ / hộp thoại đè lên vùng viết ⇒ TV giữ ảnh chụp sạch gần nhất (như PowerPoint),
+// không lộ giao diện điều khiển và không để màn đen.
 // Phải nạp TRƯỚC index-*.js (script thường, không defer) để platform thấy API khi khởi tạo.
 (function () {
   'use strict';
 
-  var wv = window.chrome && window.chrome.webview;
+  var FREEZE_MIN = 0.03; // lớp phủ có nền ≥ 3% vùng viết (menu, bảng Hình học, Thư viện…) ⇒ TV đóng băng khung sạch
+  var BAR_MAX = 140;     // bề dày tối đa của một thanh công cụ (px) — lớn hơn coi là bảng/hộp thoại
+
+  /** Màu nền CSS có nhìn thấy được không (không phải transparent / alpha ≈ 0). */
+  function visibleColor(c) {
+    if (!c || c === 'transparent') return false;
+    var m = /rgba?\(([^)]*)\)/.exec(c);
+    if (!m) return true;
+    var parts = m[1].split(/[\s,/]+/).filter(Boolean);
+    return parts.length < 4 || parseFloat(parts[3]) > 0.05;
+  }
+
+  /**
+   * Thuần logic: chuỗi tổ tiên tại một điểm ĐÈ lên vùng viết có phải lớp phủ cần giấu khỏi TV không.
+   * items: [{w,h,bg,bgImage,backdrop}] — lớp chứa trong suốt (float-layer) và nút/thanh nhỏ được bỏ qua.
+   */
+  function chainNeedsFreeze(items, boardArea) {
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      if (it.w * it.h < boardArea * FREEZE_MIN || Math.min(it.w, it.h) <= BAR_MAX) continue; // thanh công cụ mỏng: để cắt mép
+      if (visibleColor(it.bg) || (it.bgImage && it.bgImage !== 'none') || (it.backdrop && it.backdrop !== 'none')) return true;
+    }
+    return false;
+  }
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = { visibleColor: visibleColor, chainNeedsFreeze: chainNeedsFreeze, FREEZE_MIN: FREEZE_MIN };
+  }
+
+  var wv = typeof window !== 'undefined' && window.chrome && window.chrome.webview;
   if (!wv || typeof wv.postMessage !== 'function') return;
 
   function post(msg) {
@@ -33,25 +64,28 @@
     }
   }
 
-  var EDGE_BAND = 48;      // thanh nổi phải chạm dải mép này (px) mới bị cắt
-  var MAX_BAR = 140;       // bề dày tối đa của một thanh công cụ (px) — lớn hơn coi là hộp thoại, bỏ qua
+  var EDGE_BAND = 120;     // thanh nổi phải nằm trong dải mép này (px) mới bị cắt (thanh bút nổi cách đáy ~50px)
+  var MAX_BAR = BAR_MAX;
   var SAMPLES = 8;         // số điểm dò dọc mỗi mép
   var POLL_MS = 1000;      // dò lại định kỳ (thanh bút có thể bật/ẩn mà kích thước bảng không đổi)
   var MIN_KEEP = 0.5;      // không bao giờ cắt quá nửa vùng viết
+  var DEPTHS = [6, 20, 34, 56, 80, 104]; // độ sâu (px tính từ mép) để quét — thanh nổi có thể cách mép tới ~100px
+  var GRID_X = 6, GRID_Y = 4;            // lưới điểm dò lớp phủ bên trong vùng viết
+  var SNAP_GAP_MS = 400;                 // tối thiểu giữa hai lần chụp ảnh sạch
+  var BUTTONISH = 'button,[role="button"],[role="toolbar"]';
 
+  var on = false;
   var rawArea = null;
+  var lastClean = null;    // vùng chiếu (đã cắt thanh nổi) ở lần gần nhất bảng KHÔNG bị lớp phủ đè
   var lastSent = '';
+  var lastSnapMs = 0;
+  var liveOverride = false; // viết lên bảng trong khi bảng công cụ vẫn mở ⇒ bỏ đóng băng tới khi lớp phủ đóng
   var timer = 0;
 
   /** @param {unknown} v */
   function finite(v) {
     return typeof v === 'number' && isFinite(v) ? Math.round(v) : null;
   }
-
-  var DEPTHS = [6, 20, 34]; // các độ sâu (px tính từ mép) để quét — thanh nổi thường cách mép vài chục px
-
-  var BUTTONISH = 'button,[role="button"],[role="toolbar"]';
-  var COVER_RATIO = 0.6;    // lớp phủ che ≥ 60% vùng viết (Thư viện, hộp thoại toàn màn) ⇒ TV để màn đen
 
   /** Các tổ tiên của phần tử tại (x,y) nằm ĐÈ lên bảng (không thuộc main.board, không bọc main.board). */
   function overlayChain(x, y, board) {
@@ -78,21 +112,28 @@
     return best;
   }
 
-  /** Bảng viết đang bị một lớp lớn che (Thư viện, Sơ đồ tư duy toàn màn, hộp thoại có nền mờ)? */
-  function isCovered(a, board) {
-    var chain = overlayChain(a.x + a.w / 2, a.y + a.h / 2, board);
-    for (var i = 0; i < chain.length; i++) {
-      var r = chain[i].getBoundingClientRect();
-      if (r.width * r.height >= a.w * a.h * COVER_RATIO) return true;
+  /** Có menu / bảng công cụ / hộp thoại (có nền) đang đè lên vùng viết không. */
+  function hasBlockingOverlay(a, board) {
+    var area = a.w * a.h;
+    for (var gy = 0; gy < GRID_Y; gy++) {
+      for (var gx = 0; gx < GRID_X; gx++) {
+        var chain = overlayChain(a.x + (a.w * (gx + 0.5)) / GRID_X, a.y + (a.h * (gy + 0.5)) / GRID_Y, board);
+        if (!chain.length) continue;
+        var items = [];
+        for (var i = 0; i < chain.length; i++) {
+          var r = chain[i].getBoundingClientRect();
+          if (r.width * r.height < area * FREEZE_MIN) continue; // nút / thanh nhỏ: khỏi đọc style
+          var cs = getComputedStyle(chain[i]);
+          items.push({ w: r.width, h: r.height, bg: cs.backgroundColor, bgImage: cs.backgroundImage, backdrop: cs.backdropFilter });
+        }
+        if (chainNeedsFreeze(items, area)) return true;
+      }
     }
     return false;
   }
 
-  /** Cắt bớt vùng chiếu để chừa các thanh công cụ nổi nằm sát mép trên/dưới/trái/phải của vùng viết. */
-  function trimOverlays(a) {
-    var board = document.querySelector('main.board');
-    if (!board) return a;
-    if (isCovered(a, board)) return null;
+  /** Cắt bớt vùng chiếu để chừa các thanh công cụ nổi nằm gần mép trên/dưới/trái/phải của vùng viết. */
+  function trimOverlays(a, board) {
     var t = a.y, b = a.y + a.h, l = a.x, r = a.x + a.w, i, d, rc, x, y;
     for (d = 0; d < DEPTHS.length; d++) {
       for (i = 0; i < SAMPLES; i++) {
@@ -112,47 +153,111 @@
     return { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(b - t) };
   }
 
+  /** {area, frozen}: frozen = có lớp phủ đè vùng viết ⇒ TV giữ ảnh chụp sạch, không lộ menu, không màn đen. */
+  function measure() {
+    if (!rawArea) return { area: null, frozen: false };
+    var board = document.querySelector('main.board');
+    if (!board) return { area: rawArea, frozen: false };
+    if (hasBlockingOverlay(rawArea, board)) {
+      // Bảng công cụ để mở mà vẫn viết lên phần trống của trang ⇒ chiếu trực tiếp để HS thấy nét đang viết
+      if (!liveOverride) return { area: lastClean || rawArea, frozen: true };
+    } else {
+      liveOverride = false;
+    }
+    lastClean = trimOverlays(rawArea, board);
+    return { area: lastClean, frozen: false };
+  }
+
   // Đang viết (giữ chuột/bút/ngón tay) thì không dò: elementFromPoint ép trình duyệt tính lại bố cục giữa nét bút
   var pointersDown = 0;
   var pendingWhileDrawing = false;
-  window.addEventListener('pointerdown', function () { pointersDown++; }, true);
-  function onPointerEnd() {
-    pointersDown = Math.max(0, pointersDown - 1);
-    if (pointersDown === 0 && pendingWhileDrawing) {
-      pendingWhileDrawing = false;
-      setTimeout(sendArea, 120);
-    }
-  }
-  window.addEventListener('pointerup', onPointerEnd, true);
-  window.addEventListener('pointercancel', onPointerEnd, true);
-  window.addEventListener('blur', function () { pointersDown = 0; });
 
   function sendArea() {
     if (pointersDown > 0) {
       pendingWhileDrawing = true;
       return;
     }
-    var a = null;
+    var m;
     try {
-      a = rawArea ? trimOverlays(rawArea) : null;
+      m = measure();
     } catch (e) {
-      console.error('[MinNoteProjector] dò thanh nổi lỗi:', e);
-      a = rawArea;
+      console.error('[MinNoteProjector] dò lớp phủ lỗi:', e);
+      m = { area: rawArea, frozen: false };
     }
-    var key = JSON.stringify(a);
+    var key = JSON.stringify(m);
     if (key === lastSent) return;
     lastSent = key;
-    post({ type: 'PROJECTOR_SET_AREA', area: a });
+    post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: m.frozen });
   }
 
+  /** Chụp vùng viết khi bảng còn sạch, NGAY TRƯỚC khi menu/bảng công cụ kịp hiện (lúc nhấn chuột / phím tắt). */
+  function snapshot(freeze) {
+    if (!on) return;
+    var now = Date.now();
+    if (now - lastSnapMs < SNAP_GAP_MS) return;
+    var m;
+    try {
+      m = measure();
+    } catch (e) {
+      console.error('[MinNoteProjector] dò lớp phủ lỗi:', e);
+      return;
+    }
+    if (!m.area || m.frozen || liveOverride) return; // đang có lớp phủ ⇒ giữ ảnh sạch cũ
+    lastSnapMs = now;
+    var key = JSON.stringify(m);
+    if (key !== lastSent) post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: false });
+    post({ type: 'PROJECTOR_SNAPSHOT', freeze: !!freeze });
+    lastSent = freeze ? '' : key; // host vừa đóng băng ⇒ lần đo sau luôn gửi trạng thái mới
+  }
+
+  function recheckSoon() {
+    setTimeout(sendArea, 30);
+    setTimeout(sendArea, 250); // bảng có hiệu ứng mở/đóng
+  }
+
+  window.addEventListener('pointerdown', function (e) {
+    pointersDown++;
+    if (!on || pointersDown > 1) return;
+    var board = document.querySelector('main.board');
+    var t = e.target;
+    if (!board || !(t instanceof Node)) return;
+    if (!board.contains(t)) snapshot(true); // bấm vào giao diện điều khiển ⇒ chụp trước khi menu kịp hiện
+    else if (lastSent.indexOf('"frozen":true') >= 0) liveOverride = true;
+  }, true);
+  function onPointerEnd() {
+    pointersDown = Math.max(0, pointersDown - 1);
+    if (pointersDown === 0 && (pendingWhileDrawing || on)) {
+      pendingWhileDrawing = false;
+      if (on) recheckSoon();
+    }
+  }
+  window.addEventListener('pointerup', onPointerEnd, true);
+  window.addEventListener('pointercancel', onPointerEnd, true);
+  window.addEventListener('blur', function () { pointersDown = 0; });
+  window.addEventListener('keydown', function (e) {
+    if (!on || e.repeat) return;
+    var t = e.target;
+    var editable = t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT|MATH-FIELD)$/.test(t.tagName));
+    if (!editable && (e.ctrlKey || e.altKey || e.metaKey || /^F\d+$/.test(e.key))) snapshot(true);
+  }, true);
+  window.addEventListener('keyup', function () {
+    if (on) recheckSoon();
+  }, true);
+
   window.__minnoteProjector = Object.freeze({
-    /** @param {boolean} on */
-    setOn: function (on) {
-      post({ type: 'PROJECTOR_SET_ON', on: !!on });
+    /** @param {boolean} value */
+    setOn: function (value) {
+      on = !!value;
+      post({ type: 'PROJECTOR_SET_ON', on: on });
       clearInterval(timer);
       timer = on ? setInterval(sendArea, POLL_MS) : 0;
       lastSent = '';
-      if (on) sendArea();
+      lastClean = null;
+      lastSnapMs = 0;
+      liveOverride = false;
+      if (!on) return;
+      sendArea();
+      setTimeout(function () { snapshot(false); }, 800); // có sẵn một ảnh sạch phòng khi menu mở theo cách khác
     },
     /** @param {{x:number,y:number,w:number,h:number}|null} area px CSS của trang */
     setArea: function (area) {

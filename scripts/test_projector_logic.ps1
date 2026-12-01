@@ -88,6 +88,12 @@ Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 60), tvModes) == null, 
 Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 30), new[] { (3840, 2160, 30), (1024, 768, 60) }) == null, "không có chế độ cùng tỉ lệ -> null");
 Check(DisplayTopologyService.PickSmoothMode((2560, 1080, 30), new[] { (2560, 1080, 60), (1920, 1080, 60) }) == (2560, 1080, 60), "màn siêu rộng giữ tỉ lệ 21:9");
 
+// ShowsSnapshot: menu đè vùng viết ⇒ TV giữ ảnh sạch; chưa có ảnh / không có vùng viết ⇒ không đóng băng
+Check(ProjectorController.ShowsSnapshot(true, true, true), "đóng băng khi có ảnh sạch");
+Check(!ProjectorController.ShowsSnapshot(true, false, true), "chưa có ảnh -> chiếu trực tiếp");
+Check(!ProjectorController.ShowsSnapshot(false, true, true), "hết lớp phủ -> chiếu trực tiếp");
+Check(!ProjectorController.ShowsSnapshot(true, true, false), "không có vùng viết -> không đóng băng");
+
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails == 0 ? 0 : 1;
 '@

@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-12-01T04:17:00.369Z";
+        public const string GeneratedUtc = "2026-12-01T08:29:28.881Z";
         public const int FileCount = 137;
         public const string PakSha256 = "3e49f163c2299e9eee296b9af0252dea6e95be3ed415220dae9d8e9690c76883";
 
@@ -76,7 +76,7 @@ namespace MinNote.Services
                 ["assets/minnote-noteboard-bridge.js"] = "204900e8e5dfae35cfccc2e9a9e4157683ccc9ec6d79f15075301047ddb94f81",
                 ["assets/minnote-persistence.css"] = "c8d31527246af769ed996fa5367a68ded51132d8499ea0ef958d68aa236a689a",
                 ["assets/minnote-persistence.js"] = "cf5a73aa0b65241a91d84e9e115fe68b9c5ce2d99bb2ac3d237ee4caae11c251",
-                ["assets/minnote-projector.js"] = "b90b65bb41defd515032141f504c2eada3d1259aec8ee0df432b3ae6207ba97c",
+                ["assets/minnote-projector.js"] = "9f3a7dc19b968bab9c3dbb5970387589c85c92cea1e9d445145b58396d22090a",
                 ["assets/minnote-ratio-field.js"] = "b791d27e1f92c420cc19c725398bf70c5a661ce56fc9bc87f5563ca8ce939288",
                 ["assets/minnote-replay-exporter.js"] = "34f03f6c09965a1749d42f3a0fbd42af3b2088efbeb5c1973cf49370f2a138bd",
                 ["assets/minnote-stick-figure.js"] = "1344e888d23bbf2dfe1a4dac7bff520913d15ed6ce2d2c6f6769d9cc8963f7ba",
