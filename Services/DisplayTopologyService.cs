@@ -143,12 +143,80 @@ namespace MinNote.Services
         /// <summary>Độ phân giải & tần số quét hiện tại của một màn hình; null nếu Windows không trả lời.</summary>
         public static (int Width, int Height, int Hz)? GetDisplayMode(IntPtr hMonitor)
         {
-            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
-            if (!GetMonitorInfoEx(hMonitor, ref mi) || string.IsNullOrEmpty(mi.szDevice)) return null;
+            string? dev = DeviceName(hMonitor);
+            if (dev == null) return null;
             var dm = new DEVMODE { dmSize = (ushort)Marshal.SizeOf<DEVMODE>() };
-            if (!EnumDisplaySettings(mi.szDevice, ENUM_CURRENT_SETTINGS, ref dm)) return null;
+            if (!EnumDisplaySettings(dev, ENUM_CURRENT_SETTINGS, ref dm)) return null;
             return ((int)dm.dmPelsWidth, (int)dm.dmPelsHeight, (int)dm.dmDisplayFrequency);
         }
+
+        private static string? DeviceName(IntPtr hMonitor)
+        {
+            var mi = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            return GetMonitorInfoEx(hMonitor, ref mi) && !string.IsNullOrEmpty(mi.szDevice) ? mi.szDevice : null;
+        }
+
+        private const int MaxModesScanned = 4096;
+        private const int DM_PELSWIDTH = 0x80000, DM_PELSHEIGHT = 0x100000, DM_DISPLAYFREQUENCY = 0x400000;
+        private const uint CDS_FULLSCREEN = 0x4; // chế độ TẠM: Windows tự trả lại khi MinNote thoát (kể cả khi bị tắt đột ngột)
+        private const int DISP_CHANGE_SUCCESSFUL = 0;
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int ChangeDisplaySettingsEx(string deviceName, ref DEVMODE mode, IntPtr hwnd, uint flags, IntPtr param);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "ChangeDisplaySettingsExW")]
+        private static extern int ChangeDisplaySettingsExReset(string deviceName, IntPtr mode, IntPtr hwnd, uint flags, IntPtr param);
+
+        /// <summary>Mọi chế độ (rộng, cao, Hz) màn hình hỗ trợ.</summary>
+        public static IReadOnlyList<(int Width, int Height, int Hz)> ListModes(IntPtr hMonitor)
+        {
+            var list = new List<(int, int, int)>();
+            string? dev = DeviceName(hMonitor);
+            if (dev == null) return list;
+            var dm = new DEVMODE { dmSize = (ushort)Marshal.SizeOf<DEVMODE>() };
+            for (int i = 0; i < MaxModesScanned && EnumDisplaySettings(dev, i, ref dm); i++)
+                list.Add(((int)dm.dmPelsWidth, (int)dm.dmPelsHeight, (int)dm.dmDisplayFrequency));
+            return list;
+        }
+
+        /// <summary>
+        /// Thuần logic: chọn chế độ chiếu mượt (≥ minHz) cùng tỉ lệ khung với chế độ hiện tại, ưu tiên 1920×1080,
+        /// rồi độ phân giải lớn nhất; null nếu hiện tại đã đủ mượt hoặc không có chế độ phù hợp.
+        /// </summary>
+        public static (int Width, int Height, int Hz)? PickSmoothMode(
+            (int Width, int Height, int Hz) current, IEnumerable<(int Width, int Height, int Hz)> modes, int minHz = 50)
+        {
+            if (current.Hz >= minHz || current.Width <= 0 || current.Height <= 0) return null;
+            double aspect = (double)current.Width / current.Height;
+            return modes
+                .Where(m => m.Hz >= minHz && m.Hz <= 144 && m.Width >= 1280 && m.Height > 0
+                            && Math.Abs((double)m.Width / m.Height - aspect) < 0.02)
+                .OrderByDescending(m => m.Width == 1920 && m.Height == 1080)
+                .ThenByDescending(m => (long)m.Width * m.Height)
+                .ThenBy(m => Math.Abs(m.Hz - 60))
+                .Cast<(int Width, int Height, int Hz)?>()
+                .FirstOrDefault();
+        }
+
+        /// <summary>Tạm đổi chế độ hình của màn hình (không ghi vào cài đặt Windows). Trả về true nếu thành công.</summary>
+        public static bool ApplyTemporaryMode(IntPtr hMonitor, (int Width, int Height, int Hz) mode, out string? device)
+        {
+            device = DeviceName(hMonitor);
+            if (device == null) return false;
+            var dm = new DEVMODE
+            {
+                dmSize = (ushort)Marshal.SizeOf<DEVMODE>(),
+                dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_DISPLAYFREQUENCY,
+                dmPelsWidth = (uint)mode.Width,
+                dmPelsHeight = (uint)mode.Height,
+                dmDisplayFrequency = (uint)mode.Hz
+            };
+            return ChangeDisplaySettingsEx(device, ref dm, IntPtr.Zero, CDS_FULLSCREEN, IntPtr.Zero) == DISP_CHANGE_SUCCESSFUL;
+        }
+
+        /// <summary>Trả màn hình về đúng chế độ đã lưu trong cài đặt Windows.</summary>
+        public static bool RestoreMode(string device) =>
+            ChangeDisplaySettingsExReset(device, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero) == DISP_CHANGE_SUCCESSFUL;
 
         /// <summary>
         /// Chọn màn hình chiếu: màn hình lớn nhất KHÁC màn hình đang chứa cửa sổ chính (ưu tiên màn hình không phải chính).

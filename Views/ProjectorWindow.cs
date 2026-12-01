@@ -122,6 +122,7 @@ namespace MinNote.Views
         private readonly Action<string> _log;
         private readonly Action<string>? _notify;
         private bool _lowRefreshWarned;
+        private string? _tempModeDevice;   // TV đang được MinNote tạm đổi chế độ hình (để trả lại)
         private const int SmoothRefreshHz = 50;
         private readonly DispatcherTimer _displayTimer;
         private readonly DispatcherTimer _cursorTimer;
@@ -198,7 +199,7 @@ namespace MinNote.Views
         private void Refresh()
         {
             if (_disposed) return;
-            if (!_pageOnly) { CloseWindow(); return; }
+            if (!_pageOnly) { CloseWindow(); RestoreTvMode(); return; }
 
             IntPtr ownerHwnd = new WindowInteropHelper(_owner).Handle;
             if (ownerHwnd == IntPtr.Zero) return;
@@ -227,6 +228,7 @@ namespace MinNote.Views
         {
             if (_win != null && _monitor == mon.Handle)
             {
+                _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height); // TV đổi độ phân giải
                 SetWindowPos(_winHwnd, IntPtr.Zero, mon.Left, mon.Top, mon.Width, mon.Height, SWP_NOZORDER | SWP_NOACTIVATE);
                 return;
             }
@@ -288,11 +290,10 @@ namespace MinNote.Views
             _cursorTimer.Start();
             var mode = DisplayTopologyService.GetDisplayMode(mon.Handle);
             _log($"[Projector] Mở màn hình chiếu {mon.Width}x{mon.Height} tại ({mon.Left},{mon.Top}), {mode?.Hz ?? 0} Hz");
-            if (mode is { Hz: > 1 and < SmoothRefreshHz } && !_lowRefreshWarned)
+            if (mode is { Hz: > 1 and < SmoothRefreshHz } m && !_lowRefreshWarned)
             {
                 _lowRefreshWarned = true;
-                _notify?.Invoke($"TV đang chạy {mode.Value.Width}×{mode.Value.Height} ở {mode.Value.Hz} Hz nên hình chiếu sẽ hơi giật. " +
-                    "Vào Cài đặt Windows → Hệ thống → Màn hình → chọn TV → đặt độ phân giải 1920×1080 và tần số 60 Hz để mượt hơn.");
+                OfferSmoothMode(mon.Handle, m);
             }
         }
 
@@ -483,6 +484,47 @@ namespace MinNote.Views
             _win.Background = brush;
         }
 
+        /// <summary>
+        /// TV chạy dưới 50 Hz (thường là 4K 30 Hz qua HDMI laptop) ⇒ hình chiếu giật. Hỏi một lần rồi TẠM chuyển TV
+        /// sang chế độ mượt (ưu tiên 1920×1080 60 Hz); tự trả lại khi tắt trình chiếu hoặc khi MinNote thoát.
+        /// </summary>
+        private void OfferSmoothMode(IntPtr hMonitor, (int Width, int Height, int Hz) current)
+        {
+            var smooth = DisplayTopologyService.PickSmoothMode(current, DisplayTopologyService.ListModes(hMonitor), SmoothRefreshHz);
+            if (smooth is not { } target)
+            {
+                _notify?.Invoke($"TV đang chạy {current.Width}×{current.Height} ở {current.Hz} Hz nên hình chiếu sẽ hơi giật. " +
+                    "Hãy dùng cáp/cổng HDMI hỗ trợ 60 Hz hoặc giảm độ phân giải TV trong Cài đặt Windows → Màn hình.");
+                return;
+            }
+            _owner.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+            {
+                if (_disposed || !_pageOnly) return;
+                bool ok = MinNoteDialog.ShowConfirm(_owner,
+                    $"TV đang chạy {current.Width}×{current.Height} ở {current.Hz} Hz ({current.Hz} hình/giây) nên nét viết trên TV bị giật.\n\n" +
+                    $"Tạm chuyển TV sang {target.Width}×{target.Height} ở {target.Hz} Hz trong lúc trình chiếu để hình mượt hơn?\n" +
+                    "MinNote tự trả TV về như cũ khi tắt trình chiếu hoặc đóng ứng dụng.",
+                    "Trình chiếu mượt hơn",
+                    MinNoteDialogTone.Question,
+                    $"Chuyển sang {target.Hz} Hz",
+                    "Để nguyên");
+                if (!ok || _disposed || !_pageOnly) return;
+                bool done = DisplayTopologyService.ApplyTemporaryMode(hMonitor, target, out string? device);
+                _log($"[Projector] Đổi TV sang {target.Width}x{target.Height}@{target.Hz}Hz: {(done ? "OK" : "lỗi")}");
+                if (done) _tempModeDevice = device;
+                else _notify?.Invoke("Không đổi được chế độ hình của TV. Hãy chỉnh trong Cài đặt Windows → Hệ thống → Màn hình.");
+                // Windows phát DisplaySettingsChanged ⇒ Refresh() tự đặt lại cửa sổ chiếu theo độ phân giải mới
+            });
+        }
+
+        private void RestoreTvMode()
+        {
+            if (_tempModeDevice == null) return;
+            bool ok = DisplayTopologyService.RestoreMode(_tempModeDevice);
+            _log($"[Projector] Trả TV về chế độ hình gốc: {(ok ? "OK" : "lỗi")}");
+            _tempModeDevice = null;
+        }
+
         private void CloseWindow()
         {
             _cursorTimer.Stop();
@@ -517,6 +559,7 @@ namespace MinNote.Views
             _owner.StateChanged -= OnOwnerGeometryChanged;
             _owner.LocationChanged -= OnOwnerMoved;
             CloseWindow();
+            RestoreTvMode();
         }
     }
 }

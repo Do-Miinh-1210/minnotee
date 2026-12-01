@@ -78,6 +78,16 @@ var mode = DisplayTopologyService.GetDisplayMode(primary.Handle);
 Console.WriteLine($"     màn hình chính: {mode?.Width}x{mode?.Height} @ {mode?.Hz} Hz");
 Check(mode is { Hz: >= 24 and <= 500 } && Math.Abs((double)mode.Value.Width / mode.Value.Height - (double)primary.Width / primary.Height) < 0.01, "GetDisplayMode khớp màn hình chính (cùng tỉ lệ; tiến trình test không DPI-aware)");
 
+// PickSmoothMode: TV 4K 30 Hz ⇒ ưu tiên 1920×1080 60 Hz; đã mượt / không có chế độ phù hợp ⇒ null
+var tvModes = new[] { (3840, 2160, 30), (3840, 2160, 24), (2560, 1440, 60), (1920, 1080, 60), (1920, 1080, 50), (1280, 720, 60), (1024, 768, 60), (1920, 1080, 120) };
+var realModes = DisplayTopologyService.ListModes(primary.Handle);
+Console.WriteLine($"     màn hình chính hỗ trợ {realModes.Count} chế độ");
+Check(realModes.Count > 0 && mode is { } cur && realModes.Contains(cur), "ListModes đọc được chế độ thật, có chế độ hiện tại");
+Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 30), tvModes) == (1920, 1080, 60), "4K30 -> 1080p60");
+Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 60), tvModes) == null, "đã 60 Hz -> giữ nguyên");
+Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 30), new[] { (3840, 2160, 30), (1024, 768, 60) }) == null, "không có chế độ cùng tỉ lệ -> null");
+Check(DisplayTopologyService.PickSmoothMode((2560, 1080, 30), new[] { (2560, 1080, 60), (1920, 1080, 60) }) == (2560, 1080, 60), "màn siêu rộng giữ tỉ lệ 21:9");
+
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails == 0 ? 0 : 1;
 '@
