@@ -226,6 +226,8 @@
       '<circle cx="12" cy="12" r="8.5" fill="currentColor" fill-opacity="0.10"/><circle cx="12" cy="12" r="4" fill="currentColor" fill-opacity="0.32"/>',
     recordMini:
       '<circle cx="12" cy="12" r="8" fill="currentColor" fill-opacity="0.10"/><circle cx="12" cy="12" r="3.6" fill="currentColor" fill-opacity="0.32"/>',
+    projectorPage:
+      '<rect x="2.5" y="6" width="19" height="13" rx="2.4" fill="currentColor" fill-opacity="0.14"/><path d="M8.5 2.5L12 6l3.5-3.5M8 21.5h8M12 19v2.5"/>',
     copy:
       '<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2" fill="currentColor" fill-opacity="0.14"/><path d="M15.5 8.5V5.5A1.5 1.5 0 0 0 14 4H5.5A1.5 1.5 0 0 0 4 5.5V14a1.5 1.5 0 0 0 1.5 1.5h3"/>',
     duplicate:

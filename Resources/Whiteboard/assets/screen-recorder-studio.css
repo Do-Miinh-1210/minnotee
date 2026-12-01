@@ -417,7 +417,7 @@ html.dark .mnrec-bar {
 }
 
 .mnrec-dialog {
-  width: 600px;
+  width: 640px;
   max-width: 96vw;
   max-height: 90vh;
   background: var(--mnrec-bg);
@@ -532,9 +532,9 @@ html.dark .mnrec-bar {
 
 /* Fixed consistent body height on Settings modal prevents vertical jump when switching tabs! */
 .mnrec-dialog.settings-dialog .mnrec-dialog-body {
-  height: 410px;
-  min-height: 340px;
-  max-height: calc(90vh - 175px);
+  height: 455px;
+  min-height: 360px;
+  max-height: calc(90vh - 170px);
 }
 
 .mnrec-section {
@@ -933,9 +933,247 @@ html.dark .mnrec-track {
   border: 1px solid var(--mnrec-border);
 }
 
+/* ============================================================================
+   Live Floating Webcam PiP Overlay & Background Removal Studio
+   ============================================================================ */
+.mnrec-webcam-stage {
+  position: fixed;
+  z-index: 940;
+  overflow: hidden;
+  border-radius: 50%;
+  border: 3px solid rgba(255, 255, 255, 0.94);
+  background: #0f172a;
+  box-shadow: 0 14px 34px -8px rgba(15, 23, 42, 0.48), 0 0 0 1px rgba(37, 99, 235, 0.28);
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+  transition: border-radius 0.18s ease, box-shadow 0.18s ease;
+}
+
+.mnrec-webcam-stage:active {
+  cursor: grabbing;
+}
+
+.mnrec-webcam-stage.in-select {
+  z-index: 955;
+}
+
+.mnrec-webcam-stage.shape-circle {
+  border-radius: 50%;
+}
+
+.mnrec-webcam-stage.shape-square {
+  border-radius: 22px;
+}
+
+.mnrec-webcam-stage.shape-rect {
+  border-radius: 16px;
+}
+
+.mnrec-webcam-stage.is-transparent-cutout {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.mnrec-webcam-stage.is-transparent-cutout:hover {
+  outline: 1.5px dashed rgba(37, 99, 235, 0.65);
+  outline-offset: 2px;
+}
+
+.mnrec-webcam-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+.mnrec-webcam-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 14px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.86);
+  pointer-events: none;
+}
+
+.mnrec-webcam-status[hidden] {
+  display: none !important;
+}
+
+.mnrec-webcam-badge {
+  position: absolute;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.84);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+.mnrec-webcam-badge[hidden] {
+  display: none !important;
+}
+
+/* Hover-only floating mini controls (100% invisible during normal recording!) */
+.mnrec-webcam-hud {
+  position: absolute;
+  left: 50%;
+  bottom: 10px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.38);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.mnrec-webcam-stage:hover .mnrec-webcam-hud {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.mnrec-wc-btn {
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #f8fafc;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease;
+}
+
+.mnrec-wc-btn:hover {
+  background: rgba(255, 255, 255, 0.20);
+}
+
+.mnrec-wc-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.82);
+}
+
+.mnrec-wc-btn svg {
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+}
+
+.mnrec-webcam-resize {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #2563eb;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
+  cursor: nwse-resize;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease;
+}
+
+.mnrec-webcam-stage:hover .mnrec-webcam-resize {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Webcam Settings Studio Controls */
+.mnrec-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mnrec-ink-2);
+}
+
+.mnrec-slider-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--mnrec-accent);
+  cursor: pointer;
+}
+
+.mnrec-bg-modes {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.mnrec-wc-callout {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--mnrec-accent-soft);
+  border: 1px solid rgba(37, 99, 235, 0.26);
+}
+
+.mnrec-bg-swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.mnrec-bg-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1.5px solid var(--mnrec-border);
+  background: var(--mnrec-bg-card);
+  color: var(--mnrec-ink);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.mnrec-bg-swatch:hover {
+  border-color: rgba(37, 99, 235, 0.45);
+}
+
+.mnrec-bg-swatch.on {
+  border-color: var(--mnrec-accent);
+  background: var(--mnrec-accent-soft);
+}
+
+.mnrec-bg-chip {
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  flex: none;
+}
+
 @media (max-width: 640px) {
   .mnrec-cards,
-  .mnrec-cards.cols-2 {
+  .mnrec-cards.cols-2,
+  .mnrec-bg-modes,
+  .mnrec-bg-swatches {
     grid-template-columns: 1fr;
   }
 }

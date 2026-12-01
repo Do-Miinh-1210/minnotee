@@ -252,12 +252,6 @@
       </span>
       <span class="badge-tag">STUDIO COBALT</span>
       <div style="margin-left:auto;display:flex;align-items:center;gap:8px;">
-        <button class="btn-mindmap-mea" id="btn-toggle-presentation" onclick="if (window.startFullHtmlPresentation) { window.startFullHtmlPresentation(); } else if (window.startExamPresentation) { window.startExamPresentation(); }" title="Trình Chiếu Slide HTML (F5)" style="background:rgba(37,99,235,0.18);border:1px solid rgba(96,165,250,0.5);color:#93c5fd;margin-right:6px;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <polygon points="5 3 19 12 5 21 5 3"></polygon>
-          </svg>
-          Trình Chiếu HTML (F5)
-        </button>
         <button class="btn-mindmap-mea" id="btn-toggle-bank" onclick="if (window.toggleQuestionBankModal) { window.toggleQuestionBankModal(); }" title="Mở Kho Đề Thi & Ngân Hàng Câu Hỏi (Ctrl + Q)" style="background:rgba(37,99,235,0.18);border:1px solid rgba(96,165,250,0.5);color:#93c5fd;margin-right:6px;">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
@@ -709,11 +703,7 @@
       }, true);
 
       window.addEventListener('keydown', (e) => {
-        if (e.key === 'F5') {
-          e.preventDefault();
-          if (window.startFullHtmlPresentation) window.startFullHtmlPresentation();
-          else if (window.startExamPresentation) window.startExamPresentation();
-        } else if (e.key === 'F11' || (e.key === 'Escape' && document.body.classList.contains('fullscreen-mode'))) {
+        if (e.key === 'F11' || (e.key === 'Escape' && document.body.classList.contains('fullscreen-mode'))) {
           e.preventDefault();
           handleToggleFullScreen();
         } else if (e.ctrlKey && e.key === 'F1') {

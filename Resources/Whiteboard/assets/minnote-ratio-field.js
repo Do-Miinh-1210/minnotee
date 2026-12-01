@@ -163,10 +163,125 @@
     return String(Number(v.toPrecision(10))).replace('.', '{,}');
   }
 
+  let savedPillPos = null;
+
+  function clampPillPos(left, top, w, h) {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+    return {
+      left: Math.max(8, Math.min(vw - Math.max(80, w) - 8, Math.round(left))),
+      top: Math.max(52, Math.min(vh - Math.max(36, h) - 8, Math.round(top)))
+    };
+  }
+
+  function applySavedPillPos(pill) {
+    if (!pill || !savedPillPos) return;
+    const r = pill.getBoundingClientRect();
+    const pos = clampPillPos(savedPillPos.left, savedPillPos.top, r.width || 130, r.height || 44);
+    savedPillPos = pos;
+    pill.style.position = 'fixed';
+    pill.style.left = pos.left + 'px';
+    pill.style.top = pos.top + 'px';
+    pill.style.right = 'auto';
+    pill.style.bottom = 'auto';
+  }
+
+  function focusAndSelectField(field) {
+    if (!field || !field.isConnected) return;
+    try {
+      field.focus({ preventScroll: true });
+      if (typeof field.executeCommand === 'function') {
+        field.executeCommand('selectAll');
+      } else if (typeof field.select === 'function') {
+        field.select();
+      }
+    } catch (_) {}
+  }
+
+  let activeDrag = null;
+  let globalDragBound = false;
+
+  function ensureGlobalDragListeners() {
+    if (globalDragBound || typeof window === 'undefined') return;
+    globalDragBound = true;
+    window.addEventListener('pointermove', (e) => {
+      const drag = activeDrag;
+      if (!drag || e.pointerId !== drag.pid) return;
+      if (!drag.pill.isConnected) { activeDrag = null; return; }
+      const dx = e.clientX - drag.sx;
+      const dy = e.clientY - drag.sy;
+      if (!drag.moved) {
+        if (Math.hypot(dx, dy) < 5) return;
+        drag.moved = true;
+        drag.pill.classList.add('mn-dragging');
+        if (drag.inField) {
+          try { drag.pill.setPointerCapture(e.pointerId); } catch (_) {}
+        }
+      }
+      const pos = clampPillPos(drag.ox + dx, drag.oy + dy, drag.w, drag.h);
+      savedPillPos = pos;
+      drag.pill.style.position = 'fixed';
+      drag.pill.style.left = pos.left + 'px';
+      drag.pill.style.top = pos.top + 'px';
+      drag.pill.style.right = 'auto';
+      drag.pill.style.bottom = 'auto';
+    }, { passive: true });
+
+    const onEnd = (e) => {
+      const drag = activeDrag;
+      if (!drag || e.pointerId !== drag.pid) return;
+      activeDrag = null;
+      drag.pill.classList.remove('mn-dragging');
+      if (drag.moved) {
+        try { drag.pill.releasePointerCapture(e.pointerId); } catch (_) {}
+      } else if (drag.pill.isConnected) {
+        const field = typeof drag.getField === 'function' ? drag.getField() : drag.pill.querySelector('math-field, input');
+        if (field) setTimeout(() => focusAndSelectField(field), 0);
+      }
+    };
+    window.addEventListener('pointerup', onEnd);
+    window.addEventListener('pointercancel', onEnd);
+  }
+
+  function attachFreeDrag(pill, getField) {
+    if (!pill || pill.__mnFreeDragInit) return;
+    pill.__mnFreeDragInit = true;
+    ensureGlobalDragListeners();
+    applySavedPillPos(pill);
+
+    pill.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      const inField = !!(e.target && e.target.closest && e.target.closest('math-field, input, button'));
+      if (inField && e.target.closest('button')) return;
+      const field = typeof getField === 'function' ? getField() : pill.querySelector('math-field, input');
+      const wasFocused = !!(field && document.activeElement === field);
+      if (inField && wasFocused) return;
+      const r = pill.getBoundingClientRect();
+      activeDrag = {
+        pill,
+        getField,
+        pid: e.pointerId,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: r.left,
+        oy: r.top,
+        w: r.width,
+        h: r.height,
+        inField,
+        moved: false
+      };
+      if (!inField) {
+        e.preventDefault();
+        try { pill.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+    });
+  }
+
   /** Gắn ô MathLive; bảng viết gọi lại mỗi lần render (idempotent). */
   function bind(el, opts) {
     if (!el || !opts) return;
     el.__mnRatioOpts = opts;
+    const v = Number(opts.value);
     if (!el.__mnRatioInit) {
       el.__mnRatioInit = true;
       try {
@@ -175,18 +290,46 @@
         el.popoverPolicy = 'off';
         el.menuItems = [];
       } catch (_) { /* thuộc tính tuỳ phiên bản MathLive */ }
+
+      if (Number.isFinite(v)) {
+        el.__mnRatioLast = v;
+        el.value = numberToLatex(v);
+      }
+
       // Gõ "/" bằng bất kì cách nhập nào (bàn phím, Unikey, bàn phím ảo, dán) đều thành phân số xếp chồng
       el.addEventListener('beforeinput', (e) => {
         if (e.data !== '/' || typeof el.executeCommand !== 'function') return;
         e.preventDefault();
         el.executeCommand(['insert', '\\frac{#@}{#?}']);
       });
+      el.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.stopPropagation();
+          el.blur();
+          return;
+        }
+        if (e.key !== 'Escape') e.stopPropagation();
+      });
+      el.addEventListener('focus', () => {
+        if (el.__mnAutoSelectPending) {
+          el.__mnAutoSelectPending = false;
+          requestAnimationFrame(() => {
+            try { if (typeof el.executeCommand === 'function') el.executeCommand('selectAll'); } catch (_) {}
+          });
+        }
+      });
+      el.addEventListener('pointerdown', () => {
+        if (document.activeElement !== el) {
+          el.__mnAutoSelectPending = true;
+        }
+      });
       el.addEventListener('input', () => {
-        const v = latexToNumber(el.value);
-        el.classList.toggle('invalid', v === null && String(el.value || '').trim() !== '');
-        if (v !== null && typeof el.__mnRatioOpts.onValue === 'function') {
-          el.__mnRatioLast = v;
-          el.__mnRatioOpts.onValue(v);
+        const parsed = latexToNumber(el.value);
+        el.classList.toggle('invalid', parsed === null && String(el.value || '').trim() !== '');
+        if (parsed !== null && typeof el.__mnRatioOpts.onValue === 'function') {
+          el.__mnRatioLast = parsed;
+          el.__mnRatioOpts.onValue(parsed);
         }
       });
       el.addEventListener('blur', () => {
@@ -194,23 +337,60 @@
         el.classList.remove('invalid');
         el.value = numberToLatex(Number(el.__mnRatioOpts.value));
       });
-    }
-    const v = Number(opts.value);
-    if (Number.isFinite(v) && v !== el.__mnRatioLast && document.activeElement !== el) {
+
+      // Tự động đặt sẵn con trỏ & bôi đen ngay khi mở công cụ Vị tự / Tịnh tiến
+      const pill = el.closest && el.closest('.geo-amount');
+      if (pill) attachFreeDrag(pill, () => el);
+      requestAnimationFrame(() => {
+        focusAndSelectField(el);
+        setTimeout(() => {
+          if (el.isConnected && document.activeElement !== el) focusAndSelectField(el);
+        }, 45);
+      });
+    } else if (Number.isFinite(v) && v !== el.__mnRatioLast && document.activeElement !== el) {
       el.__mnRatioLast = v;
       el.value = numberToLatex(v);
     }
   }
 
+  // Cũng hỗ trợ kéo thả tự do + tự đặt con trỏ cho các ô .geo-amount thường (phép quay, chia đoạn)
+  if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
+    const enhanceGeoAmountPills = () => {
+      document.querySelectorAll('.geo-amount').forEach((pill) => {
+        if (pill.classList.contains('geo-iter-bar')) return;
+        const field = pill.querySelector('math-field.geo-ratio-field, input');
+        if (!field) return;
+        const isNew = !pill.__mnFreeDragInit;
+        attachFreeDrag(pill, () => pill.querySelector('math-field.geo-ratio-field, input'));
+        if (isNew && field.tagName === 'INPUT') {
+          requestAnimationFrame(() => focusAndSelectField(field));
+        }
+      });
+    };
+    const startObs = () => {
+      enhanceGeoAmountPills();
+      new MutationObserver(enhanceGeoAmountPills).observe(document.body, { childList: true, subtree: true });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startObs);
+    else startObs();
+  }
+
   const CSS =
-    '.geo-amount math-field.geo-ratio-field{min-width:86px;max-width:180px;min-height:44px;padding:2px 8px;' +
-    'font-size:20px;border:1px solid var(--line,#cbd5e1);border-radius:10px;background:#fff;color:#0f172a;' +
-    '--caret-color:#2563eb;--selection-background-color:#dbeafe;--contains-highlight-background-color:transparent}' +
+    '.geo-amount:not(.geo-iter-bar){padding:4px 6px 4px 10px !important;gap:6px !important;border-radius:12px !important;' +
+    'font-size:12.5px !important;font-weight:600;white-space:nowrap;cursor:grab;user-select:none;touch-action:none}' +
+    '.geo-amount.mn-dragging{cursor:grabbing !important;box-shadow:0 8px 22px rgba(15,23,42,.22) !important}' +
+    '.geo-amount:not(.geo-iter-bar) input{width:56px;height:30px;padding:2px 6px;font-size:14.5px;text-align:center;border-radius:8px;cursor:text}' +
+    '.geo-amount math-field.geo-ratio-field{display:inline-flex;align-items:center;justify-content:center;' +
+    'width:auto;min-width:44px;max-width:144px;min-height:34px;padding:1px 6px;' +
+    'font-size:17px;line-height:1.1;border:1px solid var(--line,#cbd5e1);border-radius:8px;background:#fff;color:#0f172a;cursor:text;' +
+    '--caret-color:#2563eb;--selection-background-color:#dbeafe;--selection-color:#0f172a;--contains-highlight-background-color:transparent}' +
+    '.geo-amount math-field.geo-ratio-field::part(container){padding:0}' +
+    '.geo-amount math-field.geo-ratio-field::part(content){padding:0 1px}' +
     '.geo-amount math-field.geo-ratio-field:focus-within{outline:2px solid #2563eb;outline-offset:1px}' +
     '.geo-amount math-field.geo-ratio-field.invalid{border-color:#dc2626;outline-color:#dc2626}' +
     '.geo-amount math-field.geo-ratio-field::part(virtual-keyboard-toggle),' +
     '.geo-amount math-field.geo-ratio-field::part(menu-toggle){display:none}' +
-    'html.dark .geo-amount math-field.geo-ratio-field{background:#111;color:#f1f5f9;border-color:#334155}';
+    'html.dark .geo-amount math-field.geo-ratio-field{background:#111;color:#f1f5f9;border-color:#334155;--selection-background-color:#2563eb;--selection-color:#ffffff}';
 
   if (typeof document !== 'undefined' && !document.getElementById('mn-ratio-field-css')) {
     const st = document.createElement('style');

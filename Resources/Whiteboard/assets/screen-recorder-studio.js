@@ -29,6 +29,7 @@
   'use strict';
 
   const STORAGE_KEY = 'minnote_recorder_studio_settings_v1';
+  const WEBCAM_BG_IMG_KEY = 'minnote_recorder_webcam_bg_v1';
   const MIN_BOX = 80;
   const CHUNK_BYTES = 1536000;
 
@@ -41,7 +42,18 @@
     filePrefix: 'MinNote',
     mic: true,
     micDeviceId: '',
-    showCursor: true
+    showCursor: true,
+    webcam: false,
+    webcamDeviceId: '',
+    webcamShape: 'circle',        // 'circle' | 'square' | 'rect'
+    webcamSize: 188,              // 120..360 px width
+    webcamMirror: true,
+    webcamBgMode: 'none',         // 'none' | 'blur' | 'capture-cutout' | 'chroma-green' | 'chroma-blue'
+    webcamBgFill: 'transparent',  // 'transparent' | 'studio-dark' | 'cobalt' | 'chalkboard' | 'warm' | 'custom'
+    webcamChromaSens: 44,         // 15..85
+    webcamFeather: 18,            // 4..40
+    webcamX: null,
+    webcamY: null
   };
 
   const QUALITY_PRESETS = {
@@ -118,6 +130,23 @@
         '<path d="M9 9v3a3 3 0 0 0 5.12 2.12"></path>' +
         '<line x1="12" y1="19" x2="12" y2="22"></line>' +
       '</svg>',
+    camOn:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<rect x="2.5" y="6" width="13.5" height="12" rx="2.4"></rect>' +
+        '<path d="M16 10.2l5.5-3.2v10L16 13.8z"></path>' +
+      '</svg>',
+    camOff:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<line x1="2" y1="2" x2="22" y2="22"></line>' +
+        '<path d="M10.6 6H14a2 2 0 0 1 2 2v2.4l5.5-3.2v9.4l-2.5-1.5"></path>' +
+        '<path d="M15.4 16A2 2 0 0 1 14 18H4.5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h1.2"></path>' +
+      '</svg>',
+    shapeCircle:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"></circle></svg>',
+    shapeSquare:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4.5" y="4.5" width="15" height="15" rx="3.2"></rect></svg>',
+    shapeRect:
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2.5" y="6" width="19" height="12" rx="2.5"></rect></svg>',
     settings:
       '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<circle cx="12" cy="12" r="3"></circle>' +
@@ -245,7 +274,7 @@
         hostNativeRecorderAvailable = res.nativeRecorder;
       }
       if (res && res.settings) {
-        cachedSettings = Object.assign({}, DEFAULT_SETTINGS, res.settings);
+        cachedSettings = Object.assign({}, DEFAULT_SETTINGS, cachedSettings, res.settings);
         saveLocalSettings(cachedSettings);
       }
       if (res && Array.isArray(res.videos)) {
@@ -264,7 +293,7 @@
       try {
         const res = await callHost('REC_SAVE_SETTINGS', { settings: cachedSettings }, 15000);
         if (res && res.settings) {
-          cachedSettings = Object.assign({}, DEFAULT_SETTINGS, res.settings);
+          cachedSettings = Object.assign({}, DEFAULT_SETTINGS, cachedSettings, res.settings);
           saveLocalSettings(cachedSettings);
         }
         if (res && Array.isArray(res.videos)) {
@@ -609,7 +638,658 @@
   }
 
   // --------------------------------------------------------------------------
-  // Dedicated Storage & Quality Settings Modal (Zero-Jitter Shell + In-Place Patch)
+  // Live Webcam PiP Overlay & Offline Background Studio
+  // Mounted directly on document.body (outside recorder root) so Native C# GDI
+  // BitBlt captures the floating teacher camera cleanly into the MP4 video!
+  // --------------------------------------------------------------------------
+  const BG_FILL_PRESETS = [
+    { id: 'transparent', label: 'Trong suốt', desc: 'Đè trực tiếp lên bảng', swatch: 'repeating-conic-gradient(#cbd5e1 0% 25%, #ffffff 0% 50%) 50% / 10px 10px' },
+    { id: 'studio-dark', label: 'Studio tối', desc: 'Tối hiện đại', swatch: 'radial-gradient(circle at 30% 25%, #334155, #0f172a)' },
+    { id: 'cobalt', label: 'Cobalt', desc: 'Xanh MinNote', swatch: 'linear-gradient(135deg, #1d4ed8, #4338ca)' },
+    { id: 'chalkboard', label: 'Bảng xanh', desc: 'Lớp học', swatch: 'radial-gradient(circle at 50% 40%, #1e4d38, #112f23)' },
+    { id: 'warm', label: 'Sáng ấm', desc: 'Ánh sáng nhẹ', swatch: 'linear-gradient(135deg, #fef3c7, #e0f2fe)' },
+    { id: 'custom', label: 'Ảnh riêng', desc: 'Tải từ máy', swatch: 'linear-gradient(135deg, #6366f1, #ec4899)' }
+  ];
+
+  function loadCustomWebcamBg() {
+    try { return localStorage.getItem(WEBCAM_BG_IMG_KEY) || ''; } catch (_) { return ''; }
+  }
+
+  function saveCustomWebcamBg(dataUrl) {
+    try {
+      if (dataUrl) localStorage.setItem(WEBCAM_BG_IMG_KEY, dataUrl);
+      else localStorage.removeItem(WEBCAM_BG_IMG_KEY);
+    } catch (_) {}
+  }
+
+  function resizeImageFileToDataUrl(file, maxW, maxH) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onerror = function () { reject(new Error('Không đọc được ảnh nền.')); };
+      reader.onload = function () {
+        const img = new Image();
+        img.onerror = function () { reject(new Error('Ảnh nền không hợp lệ.')); };
+        img.onload = function () {
+          const scale = Math.min(1, maxW / (img.width || 1), maxH / (img.height || 1));
+          const w = Math.max(2, Math.round((img.width || maxW) * scale));
+          const h = Math.max(2, Math.round((img.height || maxH) * scale));
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          const g = c.getContext('2d');
+          g.drawImage(img, 0, 0, w, h);
+          try {
+            resolve(c.toDataURL('image/jpeg', 0.86));
+          } catch (e) {
+            reject(e);
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const webcamMgr = (function () {
+    let stageEl = null;
+    let dispCanvas = null;
+    let dispCtx = null;
+    let badgeEl = null;
+    let statusEl = null;
+    let videoEl = null;
+    let stream = null;
+    let activeDeviceId = null;
+    let rafId = 0;
+    let running = false;
+    let selectPhase = false;
+    let lastError = '';
+    let countdownTimer = null;
+    let onUiSync = null;
+
+    // Fast 320x240 processing scratch buffers
+    const PW = 320;
+    const PH = 240;
+    const procCanvas = document.createElement('canvas');
+    procCanvas.width = PW;
+    procCanvas.height = PH;
+    const procCtx = procCanvas.getContext('2d', { willReadFrequently: true });
+    const outCanvas = document.createElement('canvas');
+    outCanvas.width = PW;
+    outCanvas.height = PH;
+    const outCtx = outCanvas.getContext('2d');
+    const blurCanvas = document.createElement('canvas');
+    blurCanvas.width = PW;
+    blurCanvas.height = PH;
+    const blurCtx = blurCanvas.getContext('2d');
+    const alphaBuf = new Uint8ClampedArray(PW * PH);
+    const alphaSmooth = new Uint8ClampedArray(PW * PH);
+
+    let bgRef = null; // Uint8ClampedArray (PW*PH*4) captured empty background
+    let customBgImg = null;
+    let customBgSrc = '';
+
+    function loadCustomBgImage(dataUrl) {
+      if (!dataUrl) {
+        customBgImg = null;
+        customBgSrc = '';
+        return;
+      }
+      if (dataUrl === customBgSrc && customBgImg) return;
+      customBgSrc = dataUrl;
+      const img = new Image();
+      img.onload = function () { customBgImg = img; };
+      img.src = dataUrl;
+    }
+    loadCustomBgImage(loadCustomWebcamBg());
+
+    function getDims(cfg) {
+      const sz = Math.max(120, Math.min(360, Number(cfg.webcamSize) || 188));
+      const shape = cfg.webcamShape || 'circle';
+      if (shape === 'rect') {
+        return { w: sz, h: Math.round(sz * 9 / 16), shape: shape };
+      }
+      return { w: sz, h: sz, shape: shape };
+    }
+
+    function clampPos(x, y, w, h) {
+      const maxX = Math.max(8, window.innerWidth - w - 8);
+      const maxY = Math.max(8, window.innerHeight - h - 8);
+      return {
+        x: Math.max(8, Math.min(Math.round(x), maxX)),
+        y: Math.max(8, Math.min(Math.round(y), maxY))
+      };
+    }
+
+    function getInitialPos(cfg, w, h, anchorRect) {
+      if (typeof cfg.webcamX === 'number' && typeof cfg.webcamY === 'number') {
+        return clampPos(cfg.webcamX, cfg.webcamY, w, h);
+      }
+      if (anchorRect && anchorRect.w && anchorRect.h) {
+        return clampPos(anchorRect.x + anchorRect.w - w - 24, anchorRect.y + anchorRect.h - h - 24, w, h);
+      }
+      return clampPos(window.innerWidth - w - 28, window.innerHeight - h - 86, w, h);
+    }
+
+    function syncStageStyle(anchorRect) {
+      if (!stageEl) return;
+      const cfg = cachedSettings;
+      const d = getDims(cfg);
+      const pos = getInitialPos(cfg, d.w, d.h, anchorRect);
+      const isCutoutTransparent = (cfg.webcamBgMode === 'chroma-green' || cfg.webcamBgMode === 'chroma-blue' || (cfg.webcamBgMode === 'capture-cutout' && !!bgRef)) && cfg.webcamBgFill === 'transparent';
+
+      stageEl.style.width = d.w + 'px';
+      stageEl.style.height = d.h + 'px';
+      stageEl.style.left = pos.x + 'px';
+      stageEl.style.top = pos.y + 'px';
+      stageEl.className = 'mnrec-webcam-stage shape-' + d.shape +
+        (selectPhase ? ' in-select' : '') +
+        (isCutoutTransparent ? ' is-transparent-cutout' : '');
+
+      const cw = Math.round(d.w * 2);
+      const ch = Math.round(d.h * 2);
+      if (dispCanvas && (dispCanvas.width !== cw || dispCanvas.height !== ch)) {
+        dispCanvas.width = cw;
+        dispCanvas.height = ch;
+      }
+    }
+
+    function buildStage(anchorRect) {
+      if (stageEl && stageEl.isConnected) {
+        syncStageStyle(anchorRect);
+        return stageEl;
+      }
+      const el = document.createElement('div');
+      el.id = 'mnrec-webcam-stage';
+      el.className = 'mnrec-webcam-stage shape-circle';
+      el.innerHTML =
+        '<canvas class="mnrec-webcam-canvas"></canvas>' +
+        '<div class="mnrec-webcam-status" hidden></div>' +
+        '<div class="mnrec-webcam-badge" hidden></div>' +
+        '<div class="mnrec-webcam-hud">' +
+          '<button type="button" class="mnrec-wc-btn" data-wc="cycle-shape" title="Đổi khung: Tròn / Vuông / 16:9">' + SVG.shapeCircle + '</button>' +
+          '<button type="button" class="mnrec-wc-btn" data-wc="settings" title="Cài đặt Webcam &amp; Tách nền">' + SVG.settings + '</button>' +
+          '<button type="button" class="mnrec-wc-btn danger" data-wc="close" title="Tắt Webcam">' + SVG.close + '</button>' +
+        '</div>' +
+        '<span class="mnrec-webcam-resize" data-wc="resize" title="Kéo để đổi kích thước"></span>';
+
+      document.body.appendChild(el);
+      stageEl = el;
+      dispCanvas = el.querySelector('.mnrec-webcam-canvas');
+      dispCtx = dispCanvas.getContext('2d');
+      badgeEl = el.querySelector('.mnrec-webcam-badge');
+      statusEl = el.querySelector('.mnrec-webcam-status');
+
+      // Drag move & corner resize (never interferes with Whiteboard or setup overlay)
+      let drag = null;
+      el.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('[data-wc="cycle-shape"], [data-wc="settings"], [data-wc="close"]')) {
+          e.stopPropagation();
+          return;
+        }
+        e.preventDefault();
+        e.stopPropagation();
+        const isResize = !!e.target.closest('[data-wc="resize"]');
+        const r = el.getBoundingClientRect();
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        drag = {
+          mode: isResize ? 'resize' : 'move',
+          sx: e.clientX,
+          sy: e.clientY,
+          left: r.left,
+          top: r.top,
+          size: Number(cachedSettings.webcamSize) || 188
+        };
+      });
+
+      el.addEventListener('pointermove', function (e) {
+        if (!drag) return;
+        const dx = e.clientX - drag.sx;
+        const dy = e.clientY - drag.sy;
+        if (drag.mode === 'resize') {
+          const nextSize = Math.max(120, Math.min(360, Math.round(drag.size + Math.max(dx, dy))));
+          cachedSettings.webcamSize = nextSize;
+          syncStageStyle();
+        } else {
+          const d = getDims(cachedSettings);
+          const pos = clampPos(drag.left + dx, drag.top + dy, d.w, d.h);
+          cachedSettings.webcamX = pos.x;
+          cachedSettings.webcamY = pos.y;
+          el.style.left = pos.x + 'px';
+          el.style.top = pos.y + 'px';
+        }
+      });
+
+      const endDrag = function () {
+        if (!drag) return;
+        drag = null;
+        saveLocalSettings(cachedSettings);
+      };
+      el.addEventListener('pointerup', endDrag);
+      el.addEventListener('pointercancel', endDrag);
+
+      el.addEventListener('click', function (e) {
+        const btn = e.target.closest('[data-wc]');
+        if (!btn) return;
+        e.stopPropagation();
+        const act = btn.getAttribute('data-wc');
+        if (act === 'cycle-shape') {
+          const order = ['circle', 'square', 'rect'];
+          const cur = cachedSettings.webcamShape || 'circle';
+          const next = order[(order.indexOf(cur) + 1) % order.length];
+          cachedSettings.webcamShape = next;
+          saveLocalSettings(cachedSettings);
+          syncStageStyle();
+          if (typeof onUiSync === 'function') onUiSync();
+        } else if (act === 'settings') {
+          openSettingsModal('webcam', function () {
+            if (typeof onUiSync === 'function') onUiSync();
+          });
+        } else if (act === 'close') {
+          cachedSettings.webcam = false;
+          saveLocalSettings(cachedSettings);
+          stop();
+          if (typeof onUiSync === 'function') onUiSync();
+        }
+      });
+
+      syncStageStyle(anchorRect);
+      return el;
+    }
+
+    function drawCoverToCtx(ctx, src, dw, dh, mirror) {
+      const sw = src.videoWidth || src.width || PW;
+      const sh = src.videoHeight || src.height || PH;
+      if (!sw || !sh) return;
+      const sRatio = sw / sh;
+      const dRatio = dw / dh;
+      let sx = 0, sy = 0, cw = sw, ch = sh;
+      if (sRatio > dRatio) {
+        cw = sh * dRatio;
+        sx = (sw - cw) / 2;
+      } else {
+        ch = sw / dRatio;
+        sy = (sh - ch) / 2;
+      }
+      ctx.save();
+      if (mirror) {
+        ctx.translate(dw, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(src, sx, sy, cw, ch, 0, 0, dw, dh);
+      ctx.restore();
+    }
+
+    function paintVirtualBg(ctx, w, h, fill) {
+      if (fill === 'transparent') return;
+      if (fill === 'custom' && customBgImg && customBgImg.complete && customBgImg.naturalWidth > 0) {
+        drawCoverToCtx(ctx, customBgImg, w, h, false);
+        return;
+      }
+      if (fill === 'studio-dark') {
+        const g = ctx.createRadialGradient(w * 0.35, h * 0.25, w * 0.08, w * 0.5, h * 0.5, w * 0.85);
+        g.addColorStop(0, '#334155');
+        g.addColorStop(1, '#0b1120');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      } else if (fill === 'cobalt') {
+        const g = ctx.createLinearGradient(0, 0, w, h);
+        g.addColorStop(0, '#1d4ed8');
+        g.addColorStop(0.55, '#2563eb');
+        g.addColorStop(1, '#312e81');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      } else if (fill === 'chalkboard') {
+        const g = ctx.createRadialGradient(w * 0.5, h * 0.42, w * 0.1, w * 0.5, h * 0.5, w * 0.85);
+        g.addColorStop(0, '#22543d');
+        g.addColorStop(1, '#0f291e');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      } else if (fill === 'warm') {
+        const g = ctx.createLinearGradient(0, 0, w, h);
+        g.addColorStop(0, '#fef3c7');
+        g.addColorStop(1, '#dbeafe');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      }
+    }
+
+    function applyMatteAndComposite(mode, cfg, dw, dh) {
+      const mirror = cfg.webcamMirror !== false;
+      drawCoverToCtx(procCtx, videoEl, PW, PH, mirror);
+      const imgData = procCtx.getImageData(0, 0, PW, PH);
+      const data = imgData.data;
+      const sens = Math.max(15, Math.min(85, Number(cfg.webcamChromaSens) || 44));
+      const feather = Math.max(4, Math.min(40, Number(cfg.webcamFeather) || 18));
+      const totalPx = PW * PH;
+
+      if (mode === 'chroma-green' || mode === 'chroma-blue') {
+        const isGreen = mode === 'chroma-green';
+        const thresh = 96 - sens; // higher sensitivity => lower dominance threshold
+        for (let p = 0; p < totalPx; p++) {
+          const i = p * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const dom = isGreen ? (g - Math.max(r, b)) : (b - Math.max(r, g));
+          const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+          let a = 255;
+          if (luma > 24 && dom > thresh - feather) {
+            if (dom >= thresh + feather) {
+              a = 0;
+            } else {
+              a = Math.round(255 * (1 - (dom - (thresh - feather)) / (2 * feather)));
+            }
+          }
+          alphaBuf[p] = a;
+          // Spill suppression on semi-transparent hair/shoulder edge pixels
+          if (a > 0 && a < 255) {
+            if (isGreen && g > Math.max(r, b)) data[i + 1] = Math.round((r + b) * 0.5 + (g - (r + b) * 0.5) * 0.35);
+            else if (!isGreen && b > Math.max(r, g)) data[i + 2] = Math.round((r + g) * 0.5 + (b - (r + g) * 0.5) * 0.35);
+          }
+        }
+      } else if (mode === 'capture-cutout' && bgRef && bgRef.length === data.length) {
+        const thresh = Math.max(18, 92 - sens * 0.82);
+        const fSpan = Math.max(8, feather * 1.15);
+        for (let p = 0; p < totalPx; p++) {
+          const i = p * 4;
+          const dr = data[i] - bgRef[i];
+          const dg = data[i + 1] - bgRef[i + 1];
+          const db = data[i + 2] - bgRef[i + 2];
+          // Perceptual YCbCr-weighted distance (tolerates lighting drift cleanly)
+          const dY = Math.abs(0.299 * dr + 0.587 * dg + 0.114 * db);
+          const dCb = Math.abs(-0.169 * dr - 0.331 * dg + 0.5 * db);
+          const dCr = Math.abs(0.5 * dr - 0.419 * dg - 0.081 * db);
+          const dist = dY * 0.55 + (dCb + dCr) * 1.35;
+          let a = 255;
+          if (dist < thresh - fSpan) a = 0;
+          else if (dist < thresh + fSpan) a = Math.round(255 * (dist - (thresh - fSpan)) / (2 * fSpan));
+          alphaBuf[p] = a;
+        }
+      } else {
+        dispCtx.clearRect(0, 0, dw, dh);
+        drawCoverToCtx(dispCtx, videoEl, dw, dh, mirror);
+        return;
+      }
+
+      // Fast 3x3 edge-smoothing & noise cleanup pass on alpha channel
+      for (let y = 0; y < PH; y++) {
+        const y0 = y > 0 ? y - 1 : 0;
+        const y2 = y < PH - 1 ? y + 1 : PH - 1;
+        for (let x = 0; x < PW; x++) {
+          const x0 = x > 0 ? x - 1 : 0;
+          const x2 = x < PW - 1 ? x + 1 : PW - 1;
+          const sum =
+            alphaBuf[y0 * PW + x0] + alphaBuf[y0 * PW + x] + alphaBuf[y0 * PW + x2] +
+            alphaBuf[y * PW + x0]  + alphaBuf[y * PW + x] * 2 + alphaBuf[y * PW + x2] +
+            alphaBuf[y2 * PW + x0] + alphaBuf[y2 * PW + x] + alphaBuf[y2 * PW + x2];
+          const avg = sum * 0.1;
+          alphaSmooth[y * PW + x] = avg < 24 ? 0 : (avg > 232 ? 255 : avg);
+        }
+      }
+      for (let p = 0; p < totalPx; p++) {
+        data[p * 4 + 3] = alphaSmooth[p];
+      }
+
+      outCtx.putImageData(imgData, 0, 0);
+      dispCtx.clearRect(0, 0, dw, dh);
+      paintVirtualBg(dispCtx, dw, dh, cfg.webcamBgFill || 'transparent');
+      dispCtx.imageSmoothingEnabled = true;
+      dispCtx.imageSmoothingQuality = 'high';
+      dispCtx.drawImage(outCanvas, 0, 0, PW, PH, 0, 0, dw, dh);
+    }
+
+    let lastRenderTs = 0;
+    function renderFrame(ts) {
+      if (!running) return;
+      rafId = requestAnimationFrame(renderFrame);
+      if (ts - lastRenderTs < 30) return; // smooth 30fps cap for ultra-low CPU
+      lastRenderTs = ts;
+
+      if (!videoEl || videoEl.readyState < 2 || !dispCtx || !dispCanvas) return;
+      const cfg = cachedSettings;
+      const dw = dispCanvas.width;
+      const dh = dispCanvas.height;
+      const mode = cfg.webcamBgMode || 'none';
+      const mirror = cfg.webcamMirror !== false;
+
+      if (mode === 'none') {
+        dispCtx.clearRect(0, 0, dw, dh);
+        drawCoverToCtx(dispCtx, videoEl, dw, dh, mirror);
+      } else if (mode === 'blur') {
+        // Portrait radial focus blur (fast, works in any lighting without green screen!)
+        blurCtx.clearRect(0, 0, PW, PH);
+        blurCtx.filter = 'blur(8px)';
+        drawCoverToCtx(blurCtx, videoEl, PW, PH, mirror);
+        blurCtx.filter = 'none';
+
+        dispCtx.clearRect(0, 0, dw, dh);
+        dispCtx.drawImage(blurCanvas, 0, 0, PW, PH, 0, 0, dw, dh);
+
+        outCtx.clearRect(0, 0, PW, PH);
+        drawCoverToCtx(outCtx, videoEl, PW, PH, mirror);
+        outCtx.globalCompositeOperation = 'destination-in';
+        const rg = outCtx.createRadialGradient(PW * 0.5, PH * 0.46, PW * 0.16, PW * 0.5, PH * 0.52, PW * 0.48);
+        rg.addColorStop(0, 'rgba(0,0,0,1)');
+        rg.addColorStop(0.62, 'rgba(0,0,0,0.95)');
+        rg.addColorStop(1, 'rgba(0,0,0,0)');
+        outCtx.fillStyle = rg;
+        outCtx.fillRect(0, 0, PW, PH);
+        outCtx.globalCompositeOperation = 'source-over';
+        dispCtx.drawImage(outCanvas, 0, 0, PW, PH, 0, 0, dw, dh);
+      } else {
+        applyMatteAndComposite(mode, cfg, dw, dh);
+      }
+    }
+
+    function setBadge(text) {
+      if (!badgeEl) return;
+      if (text) {
+        badgeEl.textContent = text;
+        badgeEl.hidden = false;
+      } else {
+        badgeEl.hidden = true;
+      }
+    }
+
+    function setStatus(text) {
+      if (!statusEl) return;
+      if (text) {
+        statusEl.textContent = text;
+        statusEl.hidden = false;
+      } else {
+        statusEl.hidden = true;
+      }
+    }
+
+    async function captureReference(delaySec, onDone) {
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+      if (!running || !videoEl || videoEl.readyState < 2) {
+        if (typeof onDone === 'function') onDone(false, 'Hãy bật Webcam trước khi chụp nền trống.');
+        return;
+      }
+      const doCapture = function () {
+        setBadge('Đang lấy mẫu nền...');
+        const acc = new Float32Array(PW * PH * 4);
+        let samples = 0;
+        const takeOne = function () {
+          if (!running || !videoEl || videoEl.readyState < 2) {
+            setBadge('');
+            if (typeof onDone === 'function') onDone(false, 'Webcam đã dừng.');
+            return;
+          }
+          drawCoverToCtx(procCtx, videoEl, PW, PH, cachedSettings.webcamMirror !== false);
+          const d = procCtx.getImageData(0, 0, PW, PH).data;
+          for (let i = 0; i < d.length; i++) acc[i] += d[i];
+          samples++;
+          if (samples < 4) {
+            setTimeout(takeOne, 60);
+          } else {
+            bgRef = new Uint8ClampedArray(PW * PH * 4);
+            for (let i = 0; i < bgRef.length; i++) bgRef[i] = Math.round(acc[i] / samples);
+            syncStageStyle();
+            setBadge('Đã tách nền ✓');
+            setTimeout(function () { setBadge(''); }, 1600);
+            if (typeof onDone === 'function') onDone(true);
+          }
+        };
+        takeOne();
+      };
+
+      let left = Math.max(0, Math.round(delaySec || 0));
+      if (left <= 0) {
+        doCapture();
+        return;
+      }
+      setBadge('Nghiêng khỏi khung: ' + left + 's');
+      countdownTimer = setInterval(function () {
+        left--;
+        if (left > 0) {
+          setBadge('Nghiêng khỏi khung: ' + left + 's');
+        } else {
+          clearInterval(countdownTimer);
+          countdownTimer = null;
+          doCapture();
+        }
+      }, 1000);
+    }
+
+    async function listVideoDevices() {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
+      try {
+        const devs = await navigator.mediaDevices.enumerateDevices();
+        return devs.filter(function (d) { return d.kind === 'videoinput'; });
+      } catch (_) {
+        return [];
+      }
+    }
+
+    async function start(opts) {
+      const cfg = cachedSettings;
+      const desiredDev = cfg.webcamDeviceId || '';
+      const anchorRect = opts && opts.anchorRect;
+      if (opts && typeof opts.inSelect === 'boolean') selectPhase = opts.inSelect;
+      if (opts && typeof opts.onUiSync === 'function') onUiSync = opts.onUiSync;
+
+      buildStage(anchorRect);
+      lastError = '';
+
+      if (running && stream && activeDeviceId === desiredDev) {
+        syncStageStyle(anchorRect);
+        return { ok: true };
+      }
+
+      // Stop previous device tracks cleanly before switching camera
+      if (stream) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+        stream = null;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        lastError = 'Thiết bị không hỗ trợ Webcam.';
+        setStatus(lastError);
+        return { ok: false, error: lastError };
+      }
+
+      setStatus('Đang mở camera...');
+      const baseVideo = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } };
+      let nextStream = null;
+      try {
+        if (desiredDev) {
+          try {
+            nextStream = await navigator.mediaDevices.getUserMedia({
+              video: Object.assign({ deviceId: { exact: desiredDev } }, baseVideo),
+              audio: false
+            });
+          } catch (_) {
+            nextStream = await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
+          }
+        } else {
+          nextStream = await navigator.mediaDevices.getUserMedia({ video: baseVideo, audio: false });
+        }
+      } catch (err) {
+        lastError = 'Không mở được camera (kiểm tra kết nối hoặc quyền Camera).';
+        setStatus(lastError);
+        return { ok: false, error: lastError };
+      }
+
+      stream = nextStream;
+      activeDeviceId = desiredDev;
+      if (!videoEl) {
+        videoEl = document.createElement('video');
+        videoEl.muted = true;
+        videoEl.playsInline = true;
+        videoEl.autoplay = true;
+      }
+      videoEl.srcObject = stream;
+      try { await videoEl.play(); } catch (_) {}
+
+      setStatus('');
+      running = true;
+      syncStageStyle(anchorRect);
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(renderFrame);
+      return { ok: true };
+    }
+
+    function stop() {
+      running = false;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (countdownTimer) {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+      }
+      if (stream) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
+        stream = null;
+      }
+      if (videoEl) {
+        try { videoEl.pause(); videoEl.srcObject = null; } catch (_) {}
+      }
+      activeDeviceId = null;
+      if (stageEl) {
+        stageEl.remove();
+        stageEl = null;
+        dispCanvas = null;
+        dispCtx = null;
+        badgeEl = null;
+        statusEl = null;
+      }
+    }
+
+    function setSelectPhase(inSel) {
+      selectPhase = !!inSel;
+      if (stageEl) stageEl.classList.toggle('in-select', selectPhase);
+    }
+
+    window.addEventListener('resize', function () {
+      if (running && stageEl) syncStageStyle();
+    });
+
+    return {
+      start: start,
+      stop: stop,
+      isRunning: function () { return running; },
+      hasBgRef: function () { return !!bgRef; },
+      clearBgRef: function () { bgRef = null; syncStageStyle(); },
+      captureReference: captureReference,
+      listVideoDevices: listVideoDevices,
+      syncStyle: syncStageStyle,
+      setSelectPhase: setSelectPhase,
+      setCustomBgDataUrl: function (url) {
+        saveCustomWebcamBg(url);
+        loadCustomBgImage(url);
+        syncStageStyle();
+      },
+      getLastError: function () { return lastError; }
+    };
+  })();
+
+  // --------------------------------------------------------------------------
+  // Dedicated Storage, Quality & Webcam Settings Modal (Zero-Jitter Shell)
   // --------------------------------------------------------------------------
   let settingsModalEl = null;
 
@@ -623,6 +1303,8 @@
     let videos = cachedVideos.slice();
     let activeTab = initialTab || 'storage';
     let audioDevices = [];
+    let videoDevices = [];
+    let webcamHintMsg = '';
     let closed = false;
 
     // Build modal shell ONCE (prevents backdrop blur/animation replay & vertical jitter!)
@@ -641,6 +1323,7 @@
           '<div class="mnrec-tabs">' +
             '<button type="button" class="mnrec-tab" data-tab="storage">Lưu trữ</button>' +
             '<button type="button" class="mnrec-tab" data-tab="quality">Chất lượng &amp; Âm thanh</button>' +
+            '<button type="button" class="mnrec-tab" data-tab="webcam">Webcam</button>' +
             '<button type="button" class="mnrec-tab" data-tab="library"><span>Video đã lưu (<span data-vid-count>' + videos.length + '</span>)</span></button>' +
           '</div>' +
           '<div class="mnrec-dialog-body" id="mnrec-settings-body"></div>' +
@@ -696,6 +1379,13 @@
       if (micSwitch) micSwitch.classList.toggle('on', !!draft.mic);
       const curSwitch = bodyEl.querySelector('[data-switch="showCursor"]');
       if (curSwitch) curSwitch.classList.toggle('on', !!draft.showCursor);
+      const camSwitch = bodyEl.querySelector('[data-switch="webcam"]');
+      if (camSwitch) camSwitch.classList.toggle('on', !!draft.webcam);
+      const mirSwitch = bodyEl.querySelector('[data-switch="webcamMirror"]');
+      if (mirSwitch) mirSwitch.classList.toggle('on', draft.webcamMirror !== false);
+      bodyEl.querySelectorAll('.mnrec-bg-swatch[data-set="webcamBgFill"]').forEach(function (sw) {
+        sw.classList.toggle('on', String(draft.webcamBgFill) === String(sw.getAttribute('data-val')));
+      });
       const prevEl = bodyEl.querySelector('[data-preview-file]');
       if (prevEl) {
         const fmt = useNativeRecorder() ? 'mp4' : draft.format;
@@ -857,6 +1547,215 @@
             syncInPlaceSelections();
           });
         }
+      } else if (activeTab === 'webcam') {
+        const bgMode = draft.webcamBgMode || 'none';
+        const showBgReplacement = bgMode === 'capture-cutout' || bgMode === 'chroma-green' || bgMode === 'chroma-blue';
+        const hasCustomBg = !!loadCustomWebcamBg();
+
+        bodyEl.innerHTML =
+          '<div class="mnrec-section">' +
+            '<div class="mnrec-toggle-row">' +
+              '<div>' +
+                '<div style="font-size:12.5px;font-weight:700;">Bật Webcam nổi (PiP) khi ghi hình</div>' +
+                '<div class="mnrec-hint">Hiển thị khung hình giáo viên trực tiếp trên bảng viết, có thể kéo di chuyển &amp; phóng to/nhỏ.</div>' +
+              '</div>' +
+              '<label class="mnrec-switch' + (draft.webcam ? ' on' : '') + '" data-switch="webcam"><input type="checkbox" id="mnrec-opt-webcam"' + (draft.webcam ? ' checked' : '') + ' /><span class="mnrec-track"></span></label>' +
+            '</div>' +
+            (webcamHintMsg ? '<div class="mnrec-hint" style="color:var(--mnrec-accent);font-weight:600;">' + escapeHtml(webcamHintMsg) + '</div>' : '') +
+          '</div>' +
+
+          '<div class="mnrec-section">' +
+            '<div class="mnrec-label"><span>Thiết bị Camera đầu vào (Hỗ trợ webcam ngoài / USB / OBS)</span><button type="button" class="mnrec-btn sm" data-act="scan-cameras">↻ Quét lại</button></div>' +
+            '<select class="mnrec-select-box" id="mnrec-opt-camdev" style="width:100%;">' +
+              '<option value="">Mặc định của máy tính</option>' +
+              videoDevices.map(function (d, idx) {
+                const lbl = d.label || ('Camera #' + (idx + 1));
+                return '<option value="' + escapeHtml(d.deviceId) + '"' + (draft.webcamDeviceId === d.deviceId ? ' selected' : '') + '>' + escapeHtml(lbl) + '</option>';
+              }).join('') +
+            '</select>' +
+            (videoDevices.length === 0 ? '<div class="mnrec-hint">Bấm "Quét lại" hoặc bật Webcam để hiện tên đầy đủ các camera đang kết nối.</div>' : '') +
+          '</div>' +
+
+          '<div class="mnrec-section">' +
+            '<div class="mnrec-label"><span>Hình dạng &amp; Kích thước khung Webcam</span></div>' +
+            '<div class="mnrec-cards">' +
+              '<button type="button" class="mnrec-card' + (draft.webcamShape === 'circle' ? ' on' : '') + '" data-set="webcamShape" data-val="circle">' +
+                '<div class="mnrec-card-title"><span>Hình tròn</span></div>' +
+                '<div class="mnrec-card-sub">Gọn gàng góc bảng</div>' +
+              '</button>' +
+              '<button type="button" class="mnrec-card' + (draft.webcamShape === 'square' ? ' on' : '') + '" data-set="webcamShape" data-val="square">' +
+                '<div class="mnrec-card-title"><span>Vuông bo góc</span></div>' +
+                '<div class="mnrec-card-sub">Khung vuông 1:1</div>' +
+              '</button>' +
+              '<button type="button" class="mnrec-card' + (draft.webcamShape === 'rect' ? ' on' : '') + '" data-set="webcamShape" data-val="rect">' +
+                '<div class="mnrec-card-title"><span>Chữ nhật 16:9</span></div>' +
+                '<div class="mnrec-card-sub">Góc rộng chuẩn HD</div>' +
+              '</button>' +
+            '</div>' +
+            '<div class="mnrec-row" style="justify-content:space-between;margin-top:4px;">' +
+              '<label class="mnrec-slider-row" style="flex:1;">' +
+                '<span>Kích thước: <b id="mnrec-wc-size-val">' + (Number(draft.webcamSize) || 188) + 'px</b></span>' +
+                '<input type="range" id="mnrec-opt-wcsize" min="120" max="360" step="4" value="' + (Number(draft.webcamSize) || 188) + '" />' +
+              '</label>' +
+              '<label class="mnrec-switch' + (draft.webcamMirror !== false ? ' on' : '') + '" data-switch="webcamMirror" style="padding-left:6px;">' +
+                '<span style="font-size:12px;font-weight:600;">Lật gương</span>' +
+                '<input type="checkbox" id="mnrec-opt-wcmirror"' + (draft.webcamMirror !== false ? ' checked' : '') + ' />' +
+                '<span class="mnrec-track"></span>' +
+              '</label>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="mnrec-section">' +
+            '<div class="mnrec-label"><span>Tách nền &amp; Hiệu ứng nền</span></div>' +
+            '<div class="mnrec-cards mnrec-bg-modes">' +
+              [
+                { id: 'none', t: 'Nền gốc', s: 'Giữ nguyên camera' },
+                { id: 'blur', t: 'Làm mờ nền', s: 'Mờ nhẹ xung quanh' },
+                { id: 'capture-cutout', t: 'Tách nền 1 chạm', s: 'Không cần phông xanh' },
+                { id: 'chroma-green', t: 'Phông xanh lá', s: 'Green Screen chuẩn' },
+                { id: 'chroma-blue', t: 'Phông xanh dương', s: 'Blue Screen' }
+              ].map(function (m) {
+                return '<button type="button" class="mnrec-card' + (bgMode === m.id ? ' on' : '') + '" data-set="webcamBgMode" data-val="' + m.id + '">' +
+                  '<div class="mnrec-card-title"><span>' + m.t + '</span></div>' +
+                  '<div class="mnrec-card-sub">' + m.s + '</div>' +
+                '</button>';
+              }).join('') +
+            '</div>' +
+
+            (bgMode === 'capture-cutout'
+              ? '<div class="mnrec-wc-callout">' +
+                  '<div class="mnrec-hint">Đứng nghiêng ra khỏi khung camera 3 giây để MinNote học nền trống, sau đó ngồi lại — nền sẽ tự tách trong suốt ngay lập tức!</div>' +
+                  '<div class="mnrec-row">' +
+                    '<button type="button" class="mnrec-btn sm primary" data-act="capture-bg-3s">📷 Chụp nền trống (3 giây)</button>' +
+                    '<button type="button" class="mnrec-btn sm" data-act="capture-bg-now">Chụp ngay</button>' +
+                    (webcamMgr.hasBgRef() ? '<button type="button" class="mnrec-btn sm danger-ghost" data-act="clear-bg-ref">Xóa mẫu nền</button>' : '') +
+                  '</div>' +
+                '</div>'
+              : '') +
+
+            (showBgReplacement
+              ? '<div class="mnrec-row" style="gap:12px;margin-top:4px;">' +
+                  '<label class="mnrec-slider-row" style="flex:1;">' +
+                    '<span>Độ nhạy tách nền: <b id="mnrec-wc-sens-val">' + (Number(draft.webcamChromaSens) || 44) + '</b></span>' +
+                    '<input type="range" id="mnrec-opt-wcsens" min="15" max="85" step="1" value="' + (Number(draft.webcamChromaSens) || 44) + '" />' +
+                  '</label>' +
+                  '<label class="mnrec-slider-row" style="flex:1;">' +
+                    '<span>Làm mịn viền: <b id="mnrec-wc-feath-val">' + (Number(draft.webcamFeather) || 18) + '</b></span>' +
+                    '<input type="range" id="mnrec-opt-wcfeath" min="4" max="40" step="1" value="' + (Number(draft.webcamFeather) || 18) + '" />' +
+                  '</label>' +
+                '</div>' +
+                '<div class="mnrec-label" style="margin-top:6px;"><span>Tùy chọn nền thay thế</span>' +
+                  '<button type="button" class="mnrec-btn sm" data-act="pick-bg-image">' + (hasCustomBg ? '🖼 Đổi ảnh nền...' : '🖼 Tải ảnh nền từ máy...') + '</button>' +
+                  '<input type="file" id="mnrec-bg-file-input" accept="image/*" style="display:none;" />' +
+                '</div>' +
+                '<div class="mnrec-bg-swatches">' +
+                  BG_FILL_PRESETS.map(function (bg) {
+                    const isOn = (draft.webcamBgFill || 'transparent') === bg.id;
+                    return '<button type="button" class="mnrec-bg-swatch' + (isOn ? ' on' : '') + '" data-set="webcamBgFill" data-val="' + bg.id + '" title="' + escapeHtml(bg.desc) + '">' +
+                      '<span class="mnrec-bg-chip" style="background:' + bg.swatch + ';"></span>' +
+                      '<span>' + escapeHtml(bg.label) + '</span>' +
+                    '</button>';
+                  }).join('') +
+                '</div>'
+              : '') +
+          '</div>';
+
+        const applyLiveWebcamDraft = async function (restartCam) {
+          cachedSettings = Object.assign({}, cachedSettings, draft);
+          saveLocalSettings(cachedSettings);
+          if (draft.webcam) {
+            if (restartCam || !webcamMgr.isRunning()) {
+              const res = await webcamMgr.start({ inSelect: true });
+              if (!res.ok) {
+                webcamHintMsg = res.error || 'Không mở được camera.';
+                if (!closed && activeTab === 'webcam') renderTabBody();
+              } else {
+                webcamHintMsg = '';
+                videoDevices = await webcamMgr.listVideoDevices();
+                if (!closed && activeTab === 'webcam') {
+                  const sel = bodyEl.querySelector('#mnrec-opt-camdev');
+                  if (sel && videoDevices.length) renderTabBody();
+                }
+              }
+            } else {
+              webcamMgr.syncStyle();
+            }
+          } else {
+            webcamMgr.stop();
+          }
+          if (typeof onChanged === 'function') onChanged(cachedSettings);
+        };
+
+        const camChk = bodyEl.querySelector('#mnrec-opt-webcam');
+        if (camChk) {
+          camChk.addEventListener('change', function () {
+            draft.webcam = !!camChk.checked;
+            syncInPlaceSelections();
+            applyLiveWebcamDraft(true);
+          });
+        }
+        const camDev = bodyEl.querySelector('#mnrec-opt-camdev');
+        if (camDev) {
+          camDev.addEventListener('change', function () {
+            draft.webcamDeviceId = camDev.value;
+            applyLiveWebcamDraft(true);
+          });
+        }
+        const wcSize = bodyEl.querySelector('#mnrec-opt-wcsize');
+        if (wcSize) {
+          wcSize.addEventListener('input', function () {
+            draft.webcamSize = Number(wcSize.value);
+            const lbl = bodyEl.querySelector('#mnrec-wc-size-val');
+            if (lbl) lbl.textContent = draft.webcamSize + 'px';
+            cachedSettings.webcamSize = draft.webcamSize;
+            webcamMgr.syncStyle();
+          });
+        }
+        const wcMirror = bodyEl.querySelector('#mnrec-opt-wcmirror');
+        if (wcMirror) {
+          wcMirror.addEventListener('change', function () {
+            draft.webcamMirror = !!wcMirror.checked;
+            cachedSettings.webcamMirror = draft.webcamMirror;
+            syncInPlaceSelections();
+          });
+        }
+        const wcSens = bodyEl.querySelector('#mnrec-opt-wcsens');
+        if (wcSens) {
+          wcSens.addEventListener('input', function () {
+            draft.webcamChromaSens = Number(wcSens.value);
+            cachedSettings.webcamChromaSens = draft.webcamChromaSens;
+            const lbl = bodyEl.querySelector('#mnrec-wc-sens-val');
+            if (lbl) lbl.textContent = String(draft.webcamChromaSens);
+          });
+        }
+        const wcFeath = bodyEl.querySelector('#mnrec-opt-wcfeath');
+        if (wcFeath) {
+          wcFeath.addEventListener('input', function () {
+            draft.webcamFeather = Number(wcFeath.value);
+            cachedSettings.webcamFeather = draft.webcamFeather;
+            const lbl = bodyEl.querySelector('#mnrec-wc-feath-val');
+            if (lbl) lbl.textContent = String(draft.webcamFeather);
+          });
+        }
+        const bgFileIn = bodyEl.querySelector('#mnrec-bg-file-input');
+        if (bgFileIn) {
+          bgFileIn.addEventListener('change', async function () {
+            const f = bgFileIn.files && bgFileIn.files[0];
+            if (!f) return;
+            try {
+              const url = await resizeImageFileToDataUrl(f, 640, 480);
+              webcamMgr.setCustomBgDataUrl(url);
+              draft.webcamBgFill = 'custom';
+              cachedSettings.webcamBgFill = 'custom';
+              saveLocalSettings(cachedSettings);
+              webcamHintMsg = 'Đã áp dụng ảnh nền tùy chọn!';
+              renderTabBody();
+            } catch (err) {
+              webcamHintMsg = String((err && err.message) || err);
+              renderTabBody();
+            }
+          });
+        }
       } else {
         // Tab: library
         bodyEl.innerHTML =
@@ -917,6 +1816,19 @@
         const key = setBtn.getAttribute('data-set');
         const val = setBtn.getAttribute('data-val');
         draft[key] = key === 'fps' ? Number(val) : val;
+        if (key === 'webcamShape' || key === 'webcamBgMode' || key === 'webcamBgFill') {
+          cachedSettings[key] = draft[key];
+          saveLocalSettings(cachedSettings);
+          webcamMgr.syncStyle();
+          if (key === 'webcamBgMode') {
+            renderTabBody();
+            return;
+          }
+          if (key === 'webcamBgFill' && val === 'custom' && !loadCustomWebcamBg()) {
+            const fileIn = bodyEl.querySelector('#mnrec-bg-file-input');
+            if (fileIn) fileIn.click();
+          }
+        }
         // Pure in-place toggle -> ZERO DOM rebuild, ZERO jitter!
         syncInPlaceSelections();
         return;
@@ -927,6 +1839,34 @@
 
       if (act === 'close') {
         closeModal();
+      } else if (act === 'scan-cameras') {
+        videoDevices = await webcamMgr.listVideoDevices();
+        webcamHintMsg = videoDevices.length
+          ? ('Đã tìm thấy ' + videoDevices.length + ' thiết bị camera.')
+          : 'Không phát hiện thiết bị camera nào đang kết nối.';
+        renderTabBody();
+      } else if (act === 'capture-bg-3s' || act === 'capture-bg-now') {
+        if (!draft.webcam || !webcamMgr.isRunning()) {
+          draft.webcam = true;
+          cachedSettings.webcam = true;
+          saveLocalSettings(cachedSettings);
+          await webcamMgr.start({ inSelect: true });
+        }
+        const delay = act === 'capture-bg-3s' ? 3 : 0;
+        webcamHintMsg = delay ? 'Hãy nghiêng khỏi camera trong 3 giây...' : 'Đang chụp nền trống...';
+        renderTabBody();
+        webcamMgr.captureReference(delay, function (ok, err) {
+          if (closed) return;
+          webcamHintMsg = ok ? 'Đã chụp nền trống thành công! Bạn có thể ngồi lại vào khung hình.' : (err || 'Không thể chụp nền.');
+          if (activeTab === 'webcam') renderTabBody();
+        });
+      } else if (act === 'clear-bg-ref') {
+        webcamMgr.clearBgRef();
+        webcamHintMsg = 'Đã xóa mẫu nền trống.';
+        renderTabBody();
+      } else if (act === 'pick-bg-image') {
+        const fileIn = bodyEl.querySelector('#mnrec-bg-file-input');
+        if (fileIn) fileIn.click();
       } else if (act === 'save') {
         const saved = await persistSettings(draft);
         if (typeof onChanged === 'function') onChanged(saved);
@@ -994,6 +1934,12 @@
       syncTabBar();
       if (activeTab === 'library') renderTabBody();
       else syncInPlaceSelections();
+    });
+
+    // Enumerate cameras immediately so external USB / virtual cameras show up right away
+    webcamMgr.listVideoDevices().then(function (cams) {
+      videoDevices = cams;
+      if (!closed && activeTab === 'webcam') renderTabBody();
     });
 
     if (!useNativeRecorder()) {
@@ -1284,6 +2230,7 @@
     let paused = false;
     let elapsedMs = 0;
     let micOn = cachedSettings.mic !== undefined ? !!cachedSettings.mic : (saved.mic !== undefined ? !!saved.mic : true);
+    let webcamOn = !!cachedSettings.webcam;
     let minimized = !!saved.mini;
     let barPos = (saved.barX !== undefined && saved.barY !== undefined) ? { x: saved.barX, y: saved.barY } : null;
 
@@ -1395,7 +2342,8 @@
             '</div>' +
             '<span class="mnrec-sep"></span>' +
             '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-mic" data-act="toggle-mic" title="Bật/tắt micro" aria-label="Micro">' + SVG.micOn + '</button>' +
-            '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-settings" data-act="open-settings" title="Cài đặt quay &amp; lưu trữ" aria-label="Cài đặt">' + SVG.settings + '</button>' +
+            '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-webcam" data-act="toggle-webcam" title="Bật/tắt Webcam (chuột phải để tùy chỉnh)" aria-label="Webcam">' + SVG.camOff + '</button>' +
+            '<button type="button" class="mnrec-ico-btn" id="mnrec-btn-settings" data-act="open-settings" title="Cài đặt quay, Webcam &amp; lưu trữ" aria-label="Cài đặt">' + SVG.settings + '</button>' +
             '<span class="mnrec-sep"></span>' +
             '<button type="button" class="mnrec-ico-btn cancel" data-act="cancel" title="Hủy (Esc)" aria-label="Hủy">' + SVG.close + '</button>' +
             '<button type="button" class="mnrec-btn-rec" data-act="start" title="Bắt đầu quay" aria-label="Bắt đầu quay"><span class="mnrec-rec-core"></span></button>' +
@@ -1498,6 +2446,7 @@
       const pageBtn = root.querySelector('[data-act="preset-page"]');
       const wholeBtn = root.querySelector('[data-act="preset-whole"]');
       const micBtn = root.querySelector('#mnrec-btn-mic');
+      const camBtn = root.querySelector('#mnrec-btn-webcam');
       const setBtn = root.querySelector('#mnrec-btn-settings');
 
       if (areaEl) {
@@ -1525,8 +2474,16 @@
         micBtn.innerHTML = micOn ? SVG.micOn : SVG.micOff;
         micBtn.title = micOn ? 'Micro: Đang bật (bấm để tắt)' : 'Micro: Đã tắt (bấm để bật)';
       }
+      if (camBtn) {
+        webcamOn = !!cachedSettings.webcam;
+        camBtn.classList.toggle('on', webcamOn);
+        camBtn.innerHTML = webcamOn ? SVG.camOn : SVG.camOff;
+        camBtn.title = webcamOn
+          ? 'Webcam: Đang bật (bấm để tắt • chuột phải để chọn camera/tách nền)'
+          : 'Webcam: Đang tắt (bấm để bật • chuột phải để cài đặt camera)';
+      }
       if (setBtn) {
-        setBtn.title = 'Cài đặt quay & lưu trữ (' + preset.label + ' • ' + curFps + 'fps)';
+        setBtn.title = 'Cài đặt quay, Webcam & lưu trữ (' + preset.label + ' • ' + curFps + 'fps)';
       }
     }
 
@@ -1547,6 +2504,7 @@
         if (handledStop) return;
         handledStop = true;
         cleanupNativeListener();
+        webcamMgr.stop();
         activeRec = null;
         phase = 'saving';
         syncStopRef();
@@ -1860,6 +2818,7 @@
         try { displayStream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
         if (micStream) try { micStream.getTracks().forEach(function (t) { t.stop(); }); } catch (_) {}
         if (audioCtx) try { audioCtx.close(); } catch (_) {}
+        webcamMgr.stop();
         removeCropTarget();
         activeRec = null;
       }
@@ -1954,6 +2913,14 @@
       persistSettings({ mic: micOn });
 
       const settings = Object.assign({}, DEFAULT_SETTINGS, cachedSettings);
+      if (settings.webcam) {
+        webcamMgr.setSelectPhase(false);
+        if (!webcamMgr.isRunning()) {
+          await webcamMgr.start({ inSelect: false, anchorRect: lockedRect, onUiSync: syncSetupUI });
+        }
+      } else {
+        webcamMgr.stop();
+      }
       if (useNativeRecorder()) {
         await startNativeRecording(lockedRect, settings);
       } else {
@@ -1961,8 +2928,23 @@
       }
     }
 
+    // Right-click on Webcam icon opens Webcam Settings tab directly
+    root.addEventListener('contextmenu', function (e) {
+      const btn = e.target.closest('#mnrec-btn-webcam');
+      if (!btn) return;
+      e.preventDefault();
+      e.stopPropagation();
+      openSettingsModal('webcam', function (updated) {
+        if (updated) {
+          micOn = !!updated.mic;
+          webcamOn = !!updated.webcam;
+        }
+        syncSetupUI();
+      });
+    });
+
     // Unified click delegation (ZERO innerHTML rebuild on setup clicks!)
-    root.addEventListener('click', function (e) {
+    root.addEventListener('click', async function (e) {
       const btn = e.target.closest('[data-act]');
       if (!btn) return;
       const act = btn.getAttribute('data-act');
@@ -1978,9 +2960,29 @@
         micOn = !micOn;
         persistSettings({ mic: micOn });
         syncSetupUI();
+      } else if (act === 'toggle-webcam') {
+        webcamOn = !cachedSettings.webcam;
+        cachedSettings.webcam = webcamOn;
+        saveLocalSettings(cachedSettings);
+        if (webcamOn) {
+          const res = await webcamMgr.start({ inSelect: true, anchorRect: rect, onUiSync: syncSetupUI });
+          if (!res.ok) {
+            webcamOn = false;
+            cachedSettings.webcam = false;
+            saveLocalSettings(cachedSettings);
+            webcamMgr.stop();
+            notify(res.error || 'Không mở được Webcam.');
+          }
+        } else {
+          webcamMgr.stop();
+        }
+        syncSetupUI();
       } else if (act === 'open-settings') {
         openSettingsModal('storage', function (updated) {
-          if (updated) micOn = !!updated.mic;
+          if (updated) {
+            micOn = !!updated.mic;
+            webcamOn = !!updated.webcam;
+          }
           syncSetupUI();
         });
       } else if (act === 'cancel') {
@@ -2001,6 +3003,19 @@
     syncStopRef();
     buildSetupDom();
 
+    // If user previously left Webcam enabled, wake live PiP inside selection frame!
+    if (webcamOn) {
+      webcamMgr.start({ inSelect: true, anchorRect: rect, onUiSync: syncSetupUI }).then(function (res) {
+        if (!destroyed && !res.ok) {
+          webcamOn = false;
+          cachedSettings.webcam = false;
+          saveLocalSettings(cachedSettings);
+          webcamMgr.stop();
+          syncSetupUI();
+        }
+      });
+    }
+
     return {
       unmount: function () {
         destroyed = true;
@@ -2013,6 +3028,7 @@
         if (activeRec) {
           try { activeRec.stop(); } catch (_) {}
         }
+        webcamMgr.stop();
         removeCropTarget();
         if (stopRef) stopRef.current = null;
         root.remove();

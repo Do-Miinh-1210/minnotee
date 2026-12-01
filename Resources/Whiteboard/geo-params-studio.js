@@ -1948,13 +1948,15 @@
         const pos = pageToScreen(pIdx, px, py);
         if (!pos) return;
         const sr = pos.scrollerRect;
-        // Hide chips cleanly whenever (sx, sy) is outside scroller viewport
-        if (pos.sy < sr.top || pos.sy > sr.bottom || pos.sx < sr.left || pos.sx > sr.right) {
+        const existingChip = layer.querySelector(`.mn-katex-param[data-key="${key}"]`);
+        const isDraggingChip = !!(existingChip && existingChip.classList.contains("dragging"));
+        // Keep generous margin so dragging near edges never prematurely removes the chip
+        if (!isDraggingChip && (pos.sy < sr.top - 240 || pos.sy > sr.bottom + 240 || pos.sx < sr.left - 240 || pos.sx > sr.right + 240)) {
           return;
         }
         keepKeys.add(key);
 
-        let chip = layer.querySelector(`.mn-katex-param[data-key="${key}"]`);
+        let chip = existingChip;
         if (!chip) {
           chip = document.createElement("div");
           chip.className = "mn-katex-param";

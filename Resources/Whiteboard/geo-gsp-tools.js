@@ -39,8 +39,14 @@
     calcHover: null,
     editingMeasId: null,
     editingPageIdx: 0,
+    selectedMeasKeys: new Set(),
+    draggingKey: null,
     lastRenderSig: ""
   };
+
+  function isSelectTool(ed) {
+    return !!(ed && ed.tool && ed.tool.k === "select");
+  }
 
   const getEditor = () => window.__noteRendererEditor || null;
   const getKernel = () => window.__mnGeoKernel || null;
@@ -171,7 +177,7 @@
       const a = coords.get(m.pts[0]), b = coords.get(m.pts[1]);
       const val = distPx(a, b) / cm;
       const lbl = m.label || `${ptTex(geo, m.pts[0])}${ptTex(geo, m.pts[1])}`;
-      return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}`, plain: `${m.varName} = ${fmt(val, 2)} cm` };
+      return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}`, plain: `${fmt(val, 2)} cm`, name: m.label || `${ptName(geo, m.pts[0])}${ptName(geo, m.pts[1])}` };
     }
     if (m.kind === "ratio") {
       const d1 = distPx(coords.get(m.pts[0]), coords.get(m.pts[1]));
@@ -180,7 +186,7 @@
       const n1 = `${ptTex(geo, m.pts[0])}${ptTex(geo, m.pts[1])}`;
       const n2 = `${ptTex(geo, m.pts[2])}${ptTex(geo, m.pts[3])}`;
       const lbl = m.label || `\\dfrac{${n1}}{${n2}}`;
-      return { val, tex: `${lbl} = ${fmtTex(val, 2)}`, plain: `${m.varName} = ${fmt(val, 2)}` };
+      return { val, tex: `${lbl} = ${fmtTex(val, 2)}`, plain: `${fmt(val, 2)}`, name: m.label || `${ptName(geo, m.pts[0])}${ptName(geo, m.pts[1])}/${ptName(geo, m.pts[2])}${ptName(geo, m.pts[3])}` };
     }
     if (m.kind === "angle") {
       const A = coords.get(m.pts[0]), B = coords.get(m.pts[1]), C = coords.get(m.pts[2]);
@@ -194,37 +200,39 @@
         }
       }
       const lbl = m.label || `\\widehat{${ptTex(geo, m.pts[0])}${ptTex(geo, m.pts[1])}${ptTex(geo, m.pts[2])}}`;
-      return { val, tex: `${lbl} = ${fmtTex(val, 1)}^\\circ`, plain: `${m.varName} = ${fmt(val, 1)}°` };
+      return { val, tex: `${lbl} = ${fmtTex(val, 1)}^\\circ`, plain: `${fmt(val, 1)}°`, name: m.label || `∠${ptName(geo, m.pts[0])}${ptName(geo, m.pts[1])}${ptName(geo, m.pts[2])}` };
     }
     if (m.kind === "circR" || m.kind === "circC" || m.kind === "circS") {
       const sh = shById(m.shapeId);
       const rPx = sh ? circleRadiusPx(sh, coords) : (m.pts && m.pts.length >= 2 ? distPx(coords.get(m.pts[0]), coords.get(m.pts[1])) : NaN);
       const r = rPx / cm;
       const oTex = sh && sh.pts[0] ? ptTex(geo, sh.pts[0]) : "O";
+      const oNm = sh && sh.pts[0] ? ptName(geo, sh.pts[0]) : "O";
       if (m.kind === "circR") {
         const lbl = m.label || `R_{(${oTex})}`;
-        return { val: r, tex: `${lbl} = ${fmtTex(r, 2)}\\,\\text{cm}`, plain: `${m.varName} = ${fmt(r, 2)} cm` };
+        return { val: r, tex: `${lbl} = ${fmtTex(r, 2)}\\,\\text{cm}`, plain: `${fmt(r, 2)} cm`, name: m.label || `R(${oNm})` };
       }
       if (m.kind === "circC") {
         const val = 2 * Math.PI * r;
         const lbl = m.label || `C_{(${oTex})}`;
-        return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}`, plain: `${m.varName} = ${fmt(val, 2)} cm` };
+        return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}`, plain: `${fmt(val, 2)} cm`, name: m.label || `C(${oNm})` };
       }
       const val = Math.PI * r * r;
       const lbl = m.label || `S_{(${oTex})}`;
-      return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}^2`, plain: `${m.varName} = ${fmt(val, 2)} cm²` };
+      return { val, tex: `${lbl} = ${fmtTex(val, 2)}\\,\\text{cm}^2`, plain: `${fmt(val, 2)} cm²`, name: m.label || `S(${oNm})` };
     }
     if (m.kind === "polyP" || m.kind === "polyS") {
       const sh = m.shapeId ? shById(m.shapeId) : null;
       const pts = (sh && Array.isArray(sh.pts) && sh.pts.length >= 3) ? sh.pts : (m.pts || []);
       const met = polygonMetrics(pts, coords, cm);
       const pName = pts.slice(0, 5).map(id => ptTex(geo, id)).join("");
+      const pRaw = pts.slice(0, 5).map(id => ptName(geo, id)).join("");
       if (m.kind === "polyP") {
         const lbl = m.label || `P_{${pName}}`;
-        return { val: met.perim, tex: `${lbl} = ${fmtTex(met.perim, 2)}\\,\\text{cm}`, plain: `${m.varName} = ${fmt(met.perim, 2)} cm` };
+        return { val: met.perim, tex: `${lbl} = ${fmtTex(met.perim, 2)}\\,\\text{cm}`, plain: `${fmt(met.perim, 2)} cm`, name: m.label || `P_${pRaw}` };
       }
       const lbl = m.label || `S_{${pName}}`;
-      return { val: met.area, tex: `${lbl} = ${fmtTex(met.area, 2)}\\,\\text{cm}^2`, plain: `${m.varName} = ${fmt(met.area, 2)} cm²` };
+      return { val: met.area, tex: `${lbl} = ${fmtTex(met.area, 2)}\\,\\text{cm}^2`, plain: `${fmt(met.area, 2)} cm²`, name: m.label || `S_${pRaw}` };
     }
     if (m.kind === "calc") {
       const localEnv = { ...env };
@@ -244,7 +252,7 @@
       const uTex = unitTex(m.unit);
       const uPlain = unitPlain(m.unit);
       const dec = m.unit === "deg" ? 1 : 2;
-      return { val, tex: `${lhs}${fmtTex(val, dec)}${uTex}`, plain: `${m.varName} = ${fmt(val, dec)}${uPlain}` };
+      return { val, tex: `${lhs}${fmtTex(val, dec)}${uTex}`, plain: `${fmt(val, dec)}${uPlain}`, name: m.label || (m.expr || "Biểu thức") };
     }
     return { val: NaN, tex: "—", plain: "—" };
   }
@@ -918,14 +926,36 @@
       ...g,
       measurements: [...(g.measurements || []), { id, varName, x, y, ...spec }]
     }));
-    toast(`Đã ghim phép đo động ${varName} lên bảng.`);
+    toast("Đã ghim phép đo lên bảng.");
   }
 
   function deleteMeasurement(pIdx, id) {
+    STATE.selectedMeasKeys.delete(`${pIdx}:${id}`);
     mutateGeo(pIdx, g => ({
       ...g,
       measurements: (g.measurements || []).filter(m => m.id !== id)
     }));
+  }
+
+  function deleteSelectedMeasurements() {
+    if (!STATE.selectedMeasKeys.size) return false;
+    const byPage = new Map();
+    for (const key of STATE.selectedMeasKeys) {
+      const idx = key.indexOf(":");
+      if (idx < 0) continue;
+      const pIdx = Number(key.slice(0, idx));
+      const id = key.slice(idx + 1);
+      if (!byPage.has(pIdx)) byPage.set(pIdx, new Set());
+      byPage.get(pIdx).add(id);
+    }
+    STATE.selectedMeasKeys.clear();
+    for (const [pIdx, idSet] of byPage.entries()) {
+      mutateGeo(pIdx, g => ({
+        ...g,
+        measurements: (g.measurements || []).filter(m => !idSet.has(m.id))
+      }));
+    }
+    return true;
   }
 
   // ==================== ON-CANVAS LIVE KATEX MEASUREMENT CARDS ====================
@@ -1214,14 +1244,21 @@
       return;
     }
     const sr0 = ed.scroller.getBoundingClientRect();
+    const selectMode = isSelectTool(ed);
+    if (!selectMode && STATE.selectedMeasKeys.size > 0) {
+      STATE.selectedMeasKeys.clear();
+    }
     layer.style.display = "block";
     layer.style.left = `${sr0.left}px`;
     layer.style.top = `${sr0.top}px`;
     layer.style.width = `${Math.max(0, sr0.width)}px`;
     layer.style.height = `${Math.max(0, sr0.height)}px`;
+    layer.classList.toggle("select-mode", selectMode);
+    layer.classList.toggle("calc-open", STATE.calcOpen);
 
     const keep = new Set();
     const pages = ed.view && ed.view.pages ? ed.view.pages : ed.doc.pages;
+    const cullPad = 260;
 
     pages.forEach((pg, pIdx) => {
       const list = pg && pg.geo && Array.isArray(pg.geo.measurements) ? pg.geo.measurements : [];
@@ -1236,7 +1273,8 @@
         const pos = pageToScreen(pIdx, px, py);
         if (!pos) return;
         const { sr } = pos;
-        if (pos.sy < sr.top || pos.sy > sr.bottom || pos.sx < sr.left || pos.sx > sr.right) return;
+        const isDragging = STATE.draggingKey === key;
+        if (!isDragging && (pos.sy < sr.top - cullPad || pos.sy > sr.bottom + cullPad || pos.sx < sr.left - cullPad || pos.sx > sr.right + cullPad)) return;
         keep.add(key);
 
         let card = layer.querySelector(`.mn-meas-card[data-key="${key}"]`);
@@ -1244,16 +1282,17 @@
           card = document.createElement("div");
           card.className = "mn-meas-card";
           card.dataset.key = key;
-          card.title = "Kéo để di chuyển • Nháy đúp để sửa tên/công thức";
-          card.innerHTML = `<span class="mn-meas-tag"></span><span class="mn-meas-math"></span><button type="button" class="mn-meas-del" title="Xóa phép đo">×</button>`;
+          card.innerHTML = `<span class="mn-meas-math"></span>`;
           attachCardEvents(card, pIdx, m.id, m.varName);
           layer.appendChild(card);
         }
-        card.style.left = `${Math.round(pos.sx - sr.left)}px`;
-        card.style.top = `${Math.round(pos.sy - sr.top)}px`;
-        card.style.transform = `scale(${Math.max(0.7, Math.min(1.5, pos.zoom))})`;
+        if (!isDragging) {
+          card.style.left = `${Math.round(pos.sx - sr.left)}px`;
+          card.style.top = `${Math.round(pos.sy - sr.top)}px`;
+        }
+        card.style.transform = "none";
+        card.classList.toggle("selected", selectMode && STATE.selectedMeasKeys.has(key));
         card.classList.toggle("calc-pickable", STATE.calcOpen);
-        card.querySelector(".mn-meas-tag").textContent = m.varName || "m";
 
         const res = results.get(m.id) || { tex: "—", plain: "—" };
         renderTexInto(card.querySelector(".mn-meas-math"), res.tex, res.plain);
@@ -1261,54 +1300,103 @@
     });
 
     layer.querySelectorAll(".mn-meas-card").forEach(el => {
-      if (!keep.has(el.dataset.key)) el.remove();
+      if (!keep.has(el.dataset.key) && STATE.draggingKey !== el.dataset.key) el.remove();
     });
     void force;
   }
 
   function attachCardEvents(card, pIdx, measId, varName) {
+    const key = `${pIdx}:${measId}`;
     let drag = null;
-    card.querySelector(".mn-meas-del").addEventListener("click", e => {
-      e.stopPropagation();
-      deleteMeasurement(pIdx, measId);
-    });
+
     card.addEventListener("pointerdown", e => {
-      if (e.button !== 0 || e.target.closest(".mn-meas-del")) return;
-      e.stopPropagation();
+      if (e.button !== 0) return;
+      const ed = getEditor();
       if (STATE.calcOpen) {
         e.preventDefault();
+        e.stopPropagation();
         insertCalcToken(varName, { flashEl: card });
         return;
       }
+      if (!isSelectTool(ed)) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (e.shiftKey) {
+        if (STATE.selectedMeasKeys.has(key)) STATE.selectedMeasKeys.delete(key);
+        else STATE.selectedMeasKeys.add(key);
+      } else if (!STATE.selectedMeasKeys.has(key)) {
+        STATE.selectedMeasKeys.clear();
+        STATE.selectedMeasKeys.add(key);
+      }
+      // Clear canvas geometry selection so pressing Delete only deletes the selected measurement
+      if (ed && ed.sel && (ed.sel.points.size || ed.sel.shapes.size || ed.sel.strokes.size || ed.sel.items.size)) {
+        ed.sel = { page: ed.sel.page, strokes: new Set(), items: new Set(), points: new Set(), shapes: new Set() };
+        ed.redraw();
+        ed.emit();
+      }
+      renderMeasurements(true);
+
       const pg = getPage(pIdx);
       const m = pg && pg.geo && (pg.geo.measurements || []).find(x => x.id === measId);
       if (!m) return;
-      const ed = getEditor();
-      drag = { sx: e.clientX, sy: e.clientY, ox: Number.isFinite(m.x) ? m.x : 48, oy: Number.isFinite(m.y) ? m.y : 44, z: (ed && ed.zoom) || 1, moved: false };
-      card.setPointerCapture(e.pointerId);
+      const z = (ed && ed.zoom) || 1;
+      const bounds = getPageBounds(pIdx);
+      const rect = card.getBoundingClientRect();
+      const cardWPage = Math.max(40, (rect.width || 100) / z);
+      const cardHPage = Math.max(24, (rect.height || 30) / z);
+      drag = {
+        pid: e.pointerId,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: Number.isFinite(m.x) ? m.x : 48,
+        oy: Number.isFinite(m.y) ? m.y : 44,
+        z,
+        maxX: Math.max(16, bounds.pageW - cardWPage - 8),
+        maxY: Math.max(16, bounds.pageH - cardHPage - 8),
+        moved: false,
+        nx: Number.isFinite(m.x) ? m.x : 48,
+        ny: Number.isFinite(m.y) ? m.y : 44
+      };
+      try { card.setPointerCapture(e.pointerId); } catch (_) {}
     });
+
     card.addEventListener("pointermove", e => {
-      if (!drag) return;
+      if (!drag || e.pointerId !== drag.pid) return;
       const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
+      STATE.draggingKey = key;
       card.classList.add("dragging");
-      const nx = Math.max(8, Math.round(drag.ox + dx / drag.z));
-      const ny = Math.max(8, Math.round(drag.oy + dy / drag.z));
-      mutateGeo(pIdx, g => ({ ...g, measurements: (g.measurements || []).map(x => x.id === measId ? { ...x, x: nx, y: ny } : x) }), true);
+      const nx = Math.max(8, Math.min(drag.maxX, Math.round(drag.ox + dx / drag.z)));
+      const ny = Math.max(8, Math.min(drag.maxY, Math.round(drag.oy + dy / drag.z)));
+      drag.nx = nx;
+      drag.ny = ny;
+      const pos = pageToScreen(pIdx, nx, ny);
+      if (pos) {
+        card.style.left = `${Math.round(pos.sx - pos.sr.left)}px`;
+        card.style.top = `${Math.round(pos.sy - pos.sr.top)}px`;
+      }
     });
-    card.addEventListener("pointerup", e => {
-      if (!drag) return;
+
+    const finishDrag = e => {
+      if (!drag || (e && e.pointerId !== drag.pid)) return;
       const moved = drag.moved;
-      const nx = Math.max(8, Math.round(drag.ox + (e.clientX - drag.sx) / drag.z));
-      const ny = Math.max(8, Math.round(drag.oy + (e.clientY - drag.sy) / drag.z));
+      const nx = drag.nx;
+      const ny = drag.ny;
       card.classList.remove("dragging");
+      if (STATE.draggingKey === key) STATE.draggingKey = null;
       drag = null;
       if (moved) {
         mutateGeo(pIdx, g => ({ ...g, measurements: (g.measurements || []).map(x => x.id === measId ? { ...x, x: nx, y: ny } : x) }), false);
       }
-    });
+    };
+    card.addEventListener("pointerup", finishDrag);
+    card.addEventListener("pointercancel", finishDrag);
+
     card.addEventListener("dblclick", e => {
+      const ed = getEditor();
+      if (!isSelectTool(ed) && !STATE.calcOpen) return;
       e.stopPropagation();
       openCalcModal(pIdx, measId);
     });
@@ -1494,9 +1582,10 @@
         .filter(m => m.id !== STATE.editingMeasId)
         .map(m => {
           const ev = results.get(m.id);
+          const dispName = (ev && ev.name) ? ev.name : (m.label || m.varName);
           return {
             tok: m.varName,
-            label: `<b>${m.varName}</b>${m.label ? ` · ${m.label}` : ""}`,
+            label: `<b>${dispName}</b>`,
             val: ev && Number.isFinite(ev.val) ? fmt(ev.val, 2) : "—"
           };
         });
@@ -1599,13 +1688,13 @@
     }
     if (hint) {
       if (STATE.calcPendingPt) {
-        hint.textContent = `Đã chọn điểm ${STATE.calcPendingPt.label} — bấm điểm thứ 2 để lấy khoảng cách`;
+        hint.textContent = `Đã chọn điểm ${STATE.calcPendingPt.label} — bấm điểm thứ 2 để đo khoảng cách`;
         hint.classList.add("pending");
+        hint.style.display = "";
       } else {
-        hint.textContent = STATE.calcPickMode
-          ? "Bấm trực tiếp đoạn thẳng, số đo hoặc tham số trên bảng để chèn"
-          : "Chế độ chọn trên bảng đang tạm tắt — bạn có thể kéo hình thử trực tiếp";
+        hint.textContent = "";
         hint.classList.remove("pending");
+        hint.style.display = "none";
       }
     }
     if (win) win.classList.toggle("is-picking", picking);
@@ -1625,8 +1714,7 @@
       win.innerHTML = `
         <div class="mn-calc-head" id="mn-calc-drag-head">
           <div class="mn-calc-head-l">
-            <span class="mn-calc-badge">f(x)</span>
-            <span id="mn-calc-title">Máy tính biểu thức động</span>
+            <span id="mn-calc-title">Biểu thức động</span>
           </div>
           <div class="mn-calc-head-r">
             <button type="button" class="mn-calc-pick-pill on" id="mn-calc-pick-toggle" aria-pressed="true">
@@ -1638,21 +1726,20 @@
         <div class="mn-calc-body">
           <div class="mn-calc-screen" id="mn-calc-screen">
             <div class="mn-calc-katex" id="mn-calc-katex"></div>
-            <div class="mn-calc-res-row">
-              <span class="mn-calc-res-lbl">Kết quả</span>
+            <div class="mn-calc-res-row" id="mn-calc-res-row">
               <span class="mn-calc-res-val" id="mn-calc-res">—</span>
             </div>
           </div>
 
-          <div class="mn-calc-pick-bar" id="mn-calc-pick-hint">Bấm trực tiếp đoạn thẳng, số đo hoặc tham số trên bảng để chèn</div>
+          <div class="mn-calc-pick-bar" id="mn-calc-pick-hint" style="display:none"></div>
 
           <div class="mn-calc-expr-row" id="mn-calc-expr-wrap">
-            <input class="mn-calc-input" id="mn-calc-expr" autocomplete="off" spellcheck="false" placeholder="VD: AB^2 + AC^2 hoặc m1 / a" />
-            <button type="button" class="mn-calc-lbl-tog" id="mn-calc-lbl-tog" title="Đặt nhãn hiển thị tùy chọn">Nhãn</button>
+            <input class="mn-calc-input" id="mn-calc-expr" autocomplete="off" spellcheck="false" placeholder="VD: AB + AC" />
+            <button type="button" class="mn-calc-lbl-tog" id="mn-calc-lbl-tog" title="Đặt tên hiển thị">Tên</button>
           </div>
 
           <div class="mn-calc-lbl-wrap" id="mn-calc-lbl-wrap">
-            <input class="mn-calc-input mn-calc-lbl-inp" id="mn-calc-lbl" placeholder="Nhãn hiển thị (tùy chọn, VD: Chu vi)" />
+            <input class="mn-calc-input mn-calc-lbl-inp" id="mn-calc-lbl" placeholder="Tên hiển thị (VD: Chu vi)" />
           </div>
 
           <div class="mn-calc-deck" id="mn-calc-deck">
@@ -1689,10 +1776,9 @@
           </div>
         </div>
         <div class="mn-calc-foot">
-          <span class="mn-calc-drag-tip">Kéo thanh tiêu đề để di chuyển</span>
           <div class="mn-calc-foot-btns">
             <button type="button" class="mn-calc-btn" id="mn-calc-cancel">Hủy</button>
-            <button type="button" class="mn-calc-btn primary" id="mn-calc-ok">Ghim lên bảng</button>
+            <button type="button" class="mn-calc-btn primary" id="mn-calc-ok">Lưu</button>
           </div>
         </div>`;
       document.body.appendChild(win);
@@ -1892,7 +1978,7 @@
     const v = expr && typeof K._mnEvalExpr === "function" ? K._mnEvalExpr(expr, evalEnv) : NaN;
     const valid = Number.isFinite(v);
     const dec = STATE.calcUnit === "deg" ? 1 : 3;
-    const resText = valid ? `${fmt(v, dec)}${unitPlain(STATE.calcUnit)}` : (expr ? "Chưa hợp lệ" : "—");
+    const resText = valid ? `= ${fmt(v, dec)}${unitPlain(STATE.calcUnit)}` : (expr ? "Chưa hợp lệ" : "—");
     if (resEl.textContent !== resText) resEl.textContent = resText;
     resEl.classList.toggle("invalid", !!expr && !valid);
     if (okBtn && okBtn.disabled !== !valid) okBtn.disabled = !valid;
@@ -1901,7 +1987,7 @@
       if (!expr) {
         if (katexEl.dataset.tex !== "__empty__") {
           katexEl.dataset.tex = "__empty__";
-          katexEl.innerHTML = `<span class="mn-calc-placeholder">Nhập công thức hoặc bấm chọn đối tượng trên bảng…</span>`;
+          katexEl.innerHTML = `<span class="mn-calc-placeholder">Nhập biểu thức hoặc chọn trên hình…</span>`;
         }
       } else {
         const texLhs = lbl ? `${lbl} = ` : "";
@@ -1927,14 +2013,17 @@
     STATE.calcUnit = existing && existing.unit ? existing.unit : "";
     STATE.calcRefs = existing && existing.refs ? { ...existing.refs } : {};
 
-    win.querySelector("#mn-calc-title").textContent = existing ? `Sửa phép đo ${existing.varName}` : "Máy tính biểu thức động";
+    win.classList.toggle("is-simple-edit", !isCalc);
+    win.querySelector("#mn-calc-title").textContent = existing ? "Sửa phép đo" : "Biểu thức động";
     win.querySelector("#mn-calc-lbl").value = existing ? (existing.label || "") : "";
     win.querySelector("#mn-calc-expr").value = existing && existing.expr ? existing.expr : "";
     win.querySelector("#mn-calc-expr-wrap").style.display = isCalc ? "" : "none";
     win.querySelector("#mn-calc-deck").style.display = isCalc ? "" : "none";
     win.querySelector("#mn-calc-pick-toggle").style.display = isCalc ? "" : "none";
-    win.querySelector("#mn-calc-pick-hint").style.display = isCalc ? "" : "none";
-    win.querySelector("#mn-calc-ok").textContent = existing ? "Lưu thay đổi" : "Ghim lên bảng";
+    win.querySelector("#mn-calc-pick-hint").style.display = "none";
+    const resRow = win.querySelector("#mn-calc-res-row");
+    if (resRow) resRow.style.display = isCalc ? "" : "none";
+    win.querySelector("#mn-calc-ok").textContent = existing ? "Lưu" : "Ghim lên bảng";
 
     const lblWrap = win.querySelector("#mn-calc-lbl-wrap");
     const showLbl = !isCalc || !!(existing && existing.label);
@@ -1946,7 +2035,7 @@
 
     // Position smartly on right side (or restore last dragged position) so sketch stays fully visible!
     const w = win.offsetWidth || 344;
-    const h = win.offsetHeight || 360;
+    const h = win.offsetHeight || 220;
     if (!STATE.calcPos) {
       const defX = Math.max(12, window.innerWidth - w - 22);
       const defY = Math.max(64, Math.min(window.innerHeight - h - 76, 92));
@@ -1964,7 +2053,10 @@
       window.MinNoteGeoParams.renderCanvasChips(true);
     }
     updateCalcPreview();
-    setTimeout(() => (isCalc ? win.querySelector("#mn-calc-expr") : win.querySelector("#mn-calc-lbl")).focus(), 30);
+    setTimeout(() => {
+      const target = isCalc ? win.querySelector("#mn-calc-expr") : win.querySelector("#mn-calc-lbl");
+      if (target) { target.focus(); target.select(); }
+    }, 30);
   }
 
   function closeCalcModal() {
@@ -2107,11 +2199,22 @@
       if (STATE.calcActiveMenu && !e.target.closest("#mn-calc-menu-pop") && !e.target.closest(".mn-calc-mbtn")) {
         closeCalcMenu();
       }
+      if (STATE.selectedMeasKeys.size > 0 && !e.target.closest(".mn-meas-card") && !e.target.closest("#mn-calc-window")) {
+        STATE.selectedMeasKeys.clear();
+        renderMeasurements(true);
+      }
     });
     window.addEventListener("keydown", e => {
+      const tag = (e.target && e.target.tagName) || "";
+      const isEditing = tag === "INPUT" || tag === "TEXTAREA" || tag === "MATH-FIELD" || (e.target && e.target.isContentEditable);
+      if (!isEditing && (e.key === "Delete" || e.key === "Backspace") && STATE.selectedMeasKeys.size > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        deleteSelectedMeasurements();
+        return;
+      }
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === "b" || e.key === "B")) {
-        const tag = (e.target && e.target.tagName) || "";
-        if (tag === "INPUT" || tag === "TEXTAREA" || (e.target && e.target.isContentEditable)) return;
+        if (isEditing) return;
         const ed = getEditor();
         if (ed && typeof ed.hasTraces === "function" && ed.hasTraces()) {
           e.preventDefault();
@@ -2119,12 +2222,13 @@
         }
       }
       if (e.key === "Escape") {
+        if (STATE.selectedMeasKeys.size > 0) { STATE.selectedMeasKeys.clear(); renderMeasurements(true); }
         if (STATE.calcActiveMenu) { closeCalcMenu(); return; }
         if (STATE.calcPendingPt) { STATE.calcPendingPt = null; syncPickToggleUI(); clearCalcHover(); return; }
         if (STATE.popOpen) closePop();
         if (STATE.calcOpen) closeCalcModal();
       }
-    });
+    }, true);
 
     // Lightweight 60fps sync ONLY when measurements exist or floating calculator is live
     const tick = () => {

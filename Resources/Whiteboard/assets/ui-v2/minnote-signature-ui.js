@@ -985,6 +985,226 @@
   }
 
   // --------------------------------------------------------------------------
+  // 6. Floating Instrument Angle Input HUD (Thước thẳng, Thước đo độ, Ê-ke, ...)
+  //    Lets users type exact degrees or tap 0°/30°/45°/60°/90° without tedious dragging
+  // --------------------------------------------------------------------------
+  let angleHudEl = null;
+  let angleHudInput = null;
+  let angleHudKindEl = null;
+  let angleHudEditing = false;
+  let angleHudTimer = null;
+  const INST_LABELS = {
+    ruler: 'Thước thẳng',
+    protractor: 'Thước đo độ',
+    setsquare: 'Ê-ke',
+    parabola: 'Parabol',
+    circle: 'Thước tròn'
+  };
+
+  function formatDisplayAngle(rawDeg) {
+    const norm = ((Number(rawDeg) || 0) % 360 + 360) % 360;
+    const rounded = Math.round(norm * 10) / 10;
+    return rounded === 360 ? 0 : rounded;
+  }
+
+  function applyInstrumentAngle(deg) {
+    const board = window.__meaBoard;
+    if (!board || !board.instrumentShown) return;
+    const num = Number(String(deg).replace(',', '.'));
+    if (!Number.isFinite(num)) return;
+    if (typeof board.setInstrumentAngle === 'function') {
+      board.setInstrumentAngle(num);
+    } else if (board.instrument) {
+      board.instrument = Object.assign({}, board.instrument, { angle: ((num % 360) + 360) % 360 });
+      if (typeof board.redraw === 'function') board.redraw();
+      if (typeof board.emit === 'function') board.emit();
+    }
+    syncInstrumentAngleHud();
+  }
+
+  function ensureInstrumentAngleHud() {
+    if (angleHudEl && angleHudEl.isConnected) return angleHudEl;
+    const el = document.createElement('div');
+    el.id = 'mn-inst-angle-hud';
+    el.className = 'mn-inst-angle-hud';
+    el.setAttribute('role', 'region');
+    el.setAttribute('aria-label', 'Nhập góc xoay thước');
+    el.hidden = true;
+    el.innerHTML =
+      '<span class="mn-iah-kind" title="Góc xoay thước">Góc</span>' +
+      '<button type="button" class="mn-iah-step" data-delta="-1" title="Xoay −1° (giữ Shift: −15°)">−</button>' +
+      '<label class="mn-iah-field">' +
+        '<input type="text" inputmode="decimal" class="mn-iah-input" aria-label="Góc xoay (độ)" autocomplete="off" spellcheck="false" value="0" />' +
+        '<span class="mn-iah-deg">°</span>' +
+      '</label>' +
+      '<button type="button" class="mn-iah-step" data-delta="1" title="Xoay +1° (giữ Shift: +15°)">+</button>' +
+      '<span class="mn-iah-sep" aria-hidden="true"></span>' +
+      '<div class="mn-iah-presets">' +
+        '<button type="button" class="mn-iah-pre" data-angle="0">0°</button>' +
+        '<button type="button" class="mn-iah-pre" data-angle="30">30°</button>' +
+        '<button type="button" class="mn-iah-pre" data-angle="45">45°</button>' +
+        '<button type="button" class="mn-iah-pre" data-angle="60">60°</button>' +
+        '<button type="button" class="mn-iah-pre" data-angle="90">90°</button>' +
+      '</div>';
+
+    ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'click'].forEach(function (evName) {
+      el.addEventListener(evName, function (ev) { ev.stopPropagation(); });
+    });
+
+    angleHudInput = el.querySelector('.mn-iah-input');
+    angleHudKindEl = el.querySelector('.mn-iah-kind');
+
+    angleHudInput.addEventListener('focus', function () {
+      angleHudEditing = true;
+      setTimeout(function () { try { angleHudInput.select(); } catch (_) {} }, 0);
+    });
+    angleHudInput.addEventListener('blur', function () {
+      angleHudEditing = false;
+      const v = angleHudInput.value.trim();
+      if (v) applyInstrumentAngle(v);
+      syncInstrumentAngleHud();
+    });
+    angleHudInput.addEventListener('input', function () {
+      const v = angleHudInput.value.trim();
+      if (!v || v === '-' || v === '+' || v === '.' || v === ',') return;
+      const num = Number(v.replace(',', '.'));
+      if (Number.isFinite(num)) applyInstrumentAngle(num);
+    });
+    angleHudInput.addEventListener('keydown', function (ev) {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        applyInstrumentAngle(angleHudInput.value.trim());
+        angleHudInput.blur();
+      } else if (ev.key === 'Escape') {
+        ev.preventDefault();
+        angleHudEditing = false;
+        angleHudInput.blur();
+        syncInstrumentAngleHud();
+      } else if (ev.key === 'ArrowUp' || ev.key === 'ArrowDown') {
+        ev.preventDefault();
+        const cur = Number(angleHudInput.value.replace(',', '.')) || 0;
+        const step = ev.shiftKey ? 15 : 1;
+        const next = formatDisplayAngle(cur + (ev.key === 'ArrowUp' ? step : -step));
+        angleHudInput.value = String(next);
+        applyInstrumentAngle(next);
+      }
+    });
+
+    el.addEventListener('click', function (ev) {
+      const stepBtn = ev.target.closest('.mn-iah-step');
+      if (stepBtn) {
+        const board = window.__meaBoard;
+        if (!board || !board.instrument) return;
+        const delta = Number(stepBtn.getAttribute('data-delta')) * (ev.shiftKey ? 15 : 1);
+        const next = formatDisplayAngle((board.instrument.angle || 0) + delta);
+        applyInstrumentAngle(next);
+        if (angleHudInput) angleHudInput.value = String(next);
+        return;
+      }
+      const preBtn = ev.target.closest('.mn-iah-pre');
+      if (preBtn) {
+        const ang = Number(preBtn.getAttribute('data-angle'));
+        applyInstrumentAngle(ang);
+        if (angleHudInput) angleHudInput.value = String(ang);
+      }
+    });
+
+    document.body.appendChild(el);
+    angleHudEl = el;
+    return el;
+  }
+
+  function syncInstrumentAngleHud() {
+    const board = window.__meaBoard;
+    const libOpen = !!document.querySelector('.library');
+    const shown = !!(
+      board &&
+      board.instrumentShown &&
+      board.instrument &&
+      board.instrument.kind &&
+      board.instrument.kind !== 'compass' &&
+      !libOpen
+    );
+
+    if (!shown) {
+      if (angleHudEl && !angleHudEl.hidden) {
+        angleHudEl.hidden = true;
+        angleHudEditing = false;
+      }
+      return;
+    }
+
+    const el = ensureInstrumentAngleHud();
+    if (el.hidden) el.hidden = false;
+
+    const inst = board.instrument;
+    const dispAngle = formatDisplayAngle(inst.angle);
+    if (angleHudKindEl) {
+      const lbl = INST_LABELS[inst.kind] || 'Góc';
+      if (angleHudKindEl.textContent !== lbl) angleHudKindEl.textContent = lbl;
+    }
+    if (angleHudInput && !angleHudEditing) {
+      const str = String(dispAngle);
+      if (angleHudInput.value !== str) angleHudInput.value = str;
+    }
+
+    el.querySelectorAll('.mn-iah-pre').forEach(function (b) {
+      const target = Number(b.getAttribute('data-angle'));
+      const on = Math.abs(dispAngle - target) < 0.05 || (target === 0 && Math.abs(dispAngle - 360) < 0.05);
+      b.classList.toggle('is-on', on);
+    });
+
+    // Never block pointer strokes while actively drawing or dragging
+    const busy = !!board.drag;
+    el.classList.toggle('is-drawing', busy);
+
+    // Position smoothly near the ruler/instrument without ever covering the measuring edge or toolbars
+    try {
+      const scroller = board.scroller;
+      if (scroller) {
+        const sr = scroller.getBoundingClientRect();
+        const zoom = board.zoom || 1;
+        const rad = ((inst.angle || 0) * Math.PI) / 180;
+        let anchorLocalY = 82;
+        if (inst.kind === 'ruler') anchorLocalY = 82;
+        else if (inst.kind === 'protractor') anchorLocalY = 58;
+        else if (inst.kind === 'setsquare') anchorLocalY = 44;
+        else if (inst.kind === 'circle') anchorLocalY = (inst.circR || 220) + 34;
+        else if (inst.kind === 'parabola') anchorLocalY = (inst.paraW || 320) * 0.38 + 30;
+
+        // Place horizontally centered on instrument and safely below its rotated body
+        const docX = inst.x - Math.sin(rad) * (inst.kind === 'ruler' ? 40 : 0);
+        const docY = inst.y + Math.abs(Math.cos(rad)) * anchorLocalY + (inst.kind === 'ruler' ? Math.abs(Math.sin(rad)) * 64 : 10);
+
+        const sx = sr.left + (board.offsetX - scroller.scrollLeft) + docX * zoom;
+        const sy = sr.top - scroller.scrollTop + docY * zoom;
+
+        const rect = el.getBoundingClientRect();
+        const w = rect.width || 330;
+        const h = rect.height || 38;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const minTop = Math.max(62, sr.top + 10);
+        const maxTop = Math.max(minTop, vh - h - 76);
+
+        let left = Math.round(sx - w / 2);
+        let top = Math.round(sy);
+        if (top > maxTop) {
+          // Flip neatly above the top bar of the instrument if near bottom edge
+          const aboveY = sr.top - scroller.scrollTop + (inst.y - Math.max(84, anchorLocalY)) * zoom - h;
+          top = aboveY >= minTop ? Math.round(aboveY) : maxTop;
+        }
+        left = Math.max(12, Math.min(vw - w - 12, left));
+        top = Math.max(minTop, Math.min(maxTop, top));
+
+        el.style.left = left + 'px';
+        el.style.top = top + 'px';
+      }
+    } catch (_) {}
+  }
+
+  // --------------------------------------------------------------------------
   // Lightweight MutationObserver (batched via microtask/rAF)
   // --------------------------------------------------------------------------
   let scheduled = false;
@@ -1002,6 +1222,7 @@
     document.querySelectorAll('.dropdown-menu.columns').forEach(enhanceStudioPopover);
     document.querySelectorAll('.dropdown-menu').forEach(enhanceOtherPopovers);
     document.querySelectorAll('.selection-bar').forEach(enhanceSelectionBar);
+    syncInstrumentAngleHud();
   }
 
   function scheduleScan(records) {
@@ -1030,6 +1251,9 @@
     scan();
     const obs = new MutationObserver(scheduleScan);
     obs.observe(document.body, { childList: true, subtree: true });
+    if (!angleHudTimer) {
+      angleHudTimer = setInterval(syncInstrumentAngleHud, 120);
+    }
   }
 
   if (document.readyState === 'loading') {
