@@ -35,8 +35,8 @@
 
   var EDGE_BAND = 48;      // thanh nổi phải chạm dải mép này (px) mới bị cắt
   var MAX_BAR = 140;       // bề dày tối đa của một thanh công cụ (px) — lớn hơn coi là hộp thoại, bỏ qua
-  var SAMPLES = 12;        // số điểm dò dọc mỗi mép
-  var POLL_MS = 400;       // dò lại định kỳ (thanh bút có thể bật/ẩn mà kích thước bảng không đổi)
+  var SAMPLES = 8;         // số điểm dò dọc mỗi mép
+  var POLL_MS = 1000;      // dò lại định kỳ (thanh bút có thể bật/ẩn mà kích thước bảng không đổi)
   var MIN_KEEP = 0.5;      // không bao giờ cắt quá nửa vùng viết
 
   var rawArea = null;
@@ -112,7 +112,26 @@
     return { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(b - t) };
   }
 
+  // Đang viết (giữ chuột/bút/ngón tay) thì không dò: elementFromPoint ép trình duyệt tính lại bố cục giữa nét bút
+  var pointersDown = 0;
+  var pendingWhileDrawing = false;
+  window.addEventListener('pointerdown', function () { pointersDown++; }, true);
+  function onPointerEnd() {
+    pointersDown = Math.max(0, pointersDown - 1);
+    if (pointersDown === 0 && pendingWhileDrawing) {
+      pendingWhileDrawing = false;
+      setTimeout(sendArea, 120);
+    }
+  }
+  window.addEventListener('pointerup', onPointerEnd, true);
+  window.addEventListener('pointercancel', onPointerEnd, true);
+  window.addEventListener('blur', function () { pointersDown = 0; });
+
   function sendArea() {
+    if (pointersDown > 0) {
+      pendingWhileDrawing = true;
+      return;
+    }
     var a = null;
     try {
       a = rawArea ? trimOverlays(rawArea) : null;

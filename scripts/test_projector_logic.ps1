@@ -35,6 +35,7 @@ Set-Content -Path (Join-Path $dir 'T.csproj') -Value $csproj -Encoding utf8
 
 $program = @'
 using System;
+using System.Linq;
 using MinNote.Services;
 using MinNote.Views;
 
@@ -69,6 +70,13 @@ var srcR = (X: 100, Y: 200, W: 1000, H: 500);
 var dstR = (X: 2000, Y: 100, W: 2000, H: 1000);
 Check(ProjectorCursorOverlay.MapCursor(600, 450, srcR, dstR, 2.0, 2.0, 4, 30, 32, 32) == (2992, 540, 64, 64), "x2: hotspot đúng chỗ, con trỏ to gấp đôi");
 Check(ProjectorCursorOverlay.MapCursor(100, 200, srcR, dstR, 0.5, 0.75, 0, 0, 32, 32) == (2000, 100, 24, 24), "thu nhỏ: con trỏ không nhỏ hơn 75%");
+
+// GetDisplayMode: đọc được độ phân giải & tần số quét thật của màn hình chính (DEVMODE marshal đúng)
+var mons = DisplayTopologyService.GetMonitors();
+var primary = mons.First(m => m.IsPrimary);
+var mode = DisplayTopologyService.GetDisplayMode(primary.Handle);
+Console.WriteLine($"     màn hình chính: {mode?.Width}x{mode?.Height} @ {mode?.Hz} Hz");
+Check(mode is { Hz: >= 24 and <= 500 } && Math.Abs((double)mode.Value.Width / mode.Value.Height - (double)primary.Width / primary.Height) < 0.01, "GetDisplayMode khớp màn hình chính (cùng tỉ lệ; tiến trình test không DPI-aware)");
 
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails == 0 ? 0 : 1;

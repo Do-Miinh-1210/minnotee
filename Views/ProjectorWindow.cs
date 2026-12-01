@@ -50,9 +50,10 @@ namespace MinNote.Views
         private const uint SWP_NOACTIVATE = 0x0010;
         private static readonly TimeSpan DisplayDebounce = TimeSpan.FromMilliseconds(700);
         private static readonly TimeSpan CursorInterval = TimeSpan.FromMilliseconds(16); // ~60 khung/giây
-        private const int BackgroundEveryTicks = 90;   // lấy lại màu giấy ~1,5 giây/lần
+        private const long BackgroundEveryMs = 8000;   // lấy lại màu giấy định kỳ (đọc điểm ảnh màn hình làm GPU khựng ⇒ hiếm thôi)
         private const int EdgeInset = 3;               // px vật lý, lấy mẫu sát mép vùng viết
-        private const int SamplesPerEdge = 6;
+        private const int SamplesPerEdge = 2;
+        private const int VK_LBUTTON = 0x01;
         private const uint CLR_INVALID = 0xFFFFFFFF;
         private const int WM_DPICHANGED = 0x02E0;
 
@@ -110,19 +111,25 @@ namespace MinNote.Views
         [DllImport("user32.dll")]
         private static extern int ReleaseDC(IntPtr hwnd, IntPtr hdc);
 
+        [DllImport("user32.dll")]
+        private static extern short GetAsyncKeyState(int vKey);
+
         [DllImport("gdi32.dll")]
         private static extern uint GetPixel(IntPtr hdc, int x, int y);
 
         private readonly Window _owner;
         private readonly Func<FrameworkElement?> _getSurface;
         private readonly Action<string> _log;
+        private readonly Action<string>? _notify;
+        private bool _lowRefreshWarned;
+        private const int SmoothRefreshHz = 50;
         private readonly DispatcherTimer _displayTimer;
         private readonly DispatcherTimer _cursorTimer;
         private ProjectorCursorOverlay? _cursor;
         private RECT? _srcRel;          // vùng viết, toạ độ nguồn DWM (tương đối cửa sổ chính); null = TV đen
         private RECT _destClient;       // vùng chiếu trong cửa sổ TV
         private RECT _monRect;          // khung TV (px vật lý) mà cửa sổ chiếu phải phủ đúng
-        private int _tick;
+        private long _nextSampleMs;     // thời điểm (TickCount64) được lấy màu giấy lần tới; 0 = ngay khi rảnh
         private bool _sampling;
         private uint _bgColor = CLR_INVALID;
         private Window? _win;
@@ -134,11 +141,12 @@ namespace MinNote.Views
         private bool _duplicatePromptShown;
         private bool _disposed;
 
-        public ProjectorController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log)
+        public ProjectorController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log, Action<string>? notify = null)
         {
             _owner = owner;
             _getSurface = getSurface;
             _log = log;
+            _notify = notify;
             _displayTimer = new DispatcherTimer(DispatcherPriority.Background, owner.Dispatcher) { Interval = DisplayDebounce };
             _displayTimer.Tick += (_, _) => { _displayTimer.Stop(); Refresh(); };
             _cursorTimer = new DispatcherTimer(DispatcherPriority.Render, owner.Dispatcher) { Interval = CursorInterval };
@@ -276,9 +284,16 @@ namespace MinNote.Views
                 _log($"[Projector] Cửa sổ chiếu thực tế ({got.Left},{got.Top})-({got.Right},{got.Bottom})");
             _cursor = new ProjectorCursorOverlay(win);
             _bgColor = CLR_INVALID;
-            _tick = 0;
+            _nextSampleMs = 0;
             _cursorTimer.Start();
-            _log($"[Projector] Mở màn hình chiếu {mon.Width}x{mon.Height} tại ({mon.Left},{mon.Top})");
+            var mode = DisplayTopologyService.GetDisplayMode(mon.Handle);
+            _log($"[Projector] Mở màn hình chiếu {mon.Width}x{mon.Height} tại ({mon.Left},{mon.Top}), {mode?.Hz ?? 0} Hz");
+            if (mode is { Hz: > 1 and < SmoothRefreshHz } && !_lowRefreshWarned)
+            {
+                _lowRefreshWarned = true;
+                _notify?.Invoke($"TV đang chạy {mode.Value.Width}×{mode.Value.Height} ở {mode.Value.Hz} Hz nên hình chiếu sẽ hơi giật. " +
+                    "Vào Cài đặt Windows → Hệ thống → Màn hình → chọn TV → đặt độ phân giải 1920×1080 và tần số 60 Hz để mượt hơn.");
+            }
         }
 
         private void UpdateThumbnail()
@@ -302,7 +317,8 @@ namespace MinNote.Views
                 props.rcSource = src;
                 var (x, y, w, h) = FitRect(src.Right - src.Left, src.Bottom - src.Top, cw, ch);
                 props.rcDestination = new RECT(x, y, x + w, y + h);
-                if (_srcRel == null) _tick = 0; // bảng vừa hiện lại ⇒ lấy màu giấy ngay ở nhịp kế tiếp
+                if (_srcRel is not RECT old || old.Left != src.Left || old.Top != src.Top || old.Right != src.Right || old.Bottom != src.Bottom)
+                    _nextSampleMs = 0; // bảng hiện lại / đổi trang / đổi cỡ ⇒ lấy lại màu giấy khi rảnh
                 _srcRel = src;
             }
             else
@@ -398,7 +414,12 @@ namespace MinNote.Views
                 _destClient.Right - _destClient.Left, _destClient.Bottom - _destClient.Top);
             _cursor.Track(src, dest);
 
-            if (++_tick % BackgroundEveryTicks == 1) SampleBackgroundAsync(src);
+            // Chỉ đọc màu giấy khi KHÔNG đang viết (giữ chuột/bút) để nét bút không bị khựng
+            if (Environment.TickCount64 >= _nextSampleMs && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
+            {
+                _nextSampleMs = Environment.TickCount64 + BackgroundEveryMs;
+                SampleBackgroundAsync(src);
+            }
         }
 
         /// <summary>

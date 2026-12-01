@@ -3152,7 +3152,7 @@ namespace MinNote
         /// </summary>
         private void HandleProjectorMessage(string msgType, JsonElement root)
         {
-            _projector ??= new ProjectorController(this, () => WvWhiteboard, Log);
+            _projector ??= new ProjectorController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "warning"));
             if (msgType == "PROJECTOR_SET_ON")
             {
                 bool on = root.TryGetProperty("on", out var onEl) && onEl.ValueKind == JsonValueKind.True;
