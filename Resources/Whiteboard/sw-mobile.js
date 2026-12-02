@@ -18,7 +18,8 @@
 /* MinNote Mobile PWA Offline Service Worker (Web/PWA only; inert on Windows WPF & Capacitor native) */
 'use strict';
 
-const CACHE_NAME = 'minnote-mobile-pwa-v1';
+const CACHE_VERSION = '0.1.0.13';
+const CACHE_NAME = 'minnote-mobile-pwa-v' + CACHE_VERSION;
 const CORE_SHELL = [
   './',
   './index.html',
@@ -29,6 +30,7 @@ const CORE_SHELL = [
   './assets/minnote-mobile.css',
   './assets/minnote-mobile-bridge.js',
   './assets/minnote-mobile-license.js',
+  './assets/minnote-vault.js',
   './assets/index-BQ73TrLm.css',
   './assets/index-CTbULhps.js',
   './assets/ui-v2/minnote-ui-v2.css',
@@ -38,6 +40,12 @@ const CORE_SHELL = [
   './assets/icons/icon-192.png',
   './assets/icons/icon-512.png'
 ];
+
+self.addEventListener('message', (event) => {
+  if (event && event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
+});
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -55,6 +63,19 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+function isNetworkFirstAsset(pathname) {
+  return (
+    pathname.endsWith('/index.html') ||
+    pathname.endsWith('/mobile-build.json') ||
+    pathname.endsWith('/manifest.webmanifest') ||
+    pathname.endsWith('/sw-mobile.js') ||
+    pathname.endsWith('/assets/minnote-mobile-bridge.js') ||
+    pathname.endsWith('/assets/minnote-mobile-license.js') ||
+    pathname.endsWith('/assets/minnote-mobile.css') ||
+    pathname.endsWith('/assets/minnote-vault.js')
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (!req || req.method !== 'GET') return;
@@ -66,10 +87,10 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  // Navigation requests: network-first with cached index.html fallback
-  if (req.mode === 'navigate') {
+  // Navigation & critical mobile shell: network-first with cached fallback
+  if (req.mode === 'navigate' || isNetworkFirstAsset(url.pathname)) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
@@ -77,7 +98,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('./index.html'))
+        .catch(() => caches.match(req).then((c) => c || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
     );
     return;
   }

@@ -405,6 +405,7 @@ jobs:
             KS_PASS="${ANDROID_KEYSTORE_PASSWORD}"
             KEY_ALIAS="${ANDROID_KEY_ALIAS:-minnote}"
             KEY_PASS="${ANDROID_KEY_PASSWORD:-$KS_PASS}"
+            keytool -list -keystore "$KS_PATH" -storepass "$KS_PASS" -alias "$KEY_ALIAS" >/dev/null
             echo "Sử dụng Android Release Keystore từ GitHub Secrets."
           else
             KS_PASS="MinNoteAndroid2026!"

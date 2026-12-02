@@ -31,7 +31,7 @@
   if (window.__isMinNoteWebView2) return;
 
   const TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
-  const CHECK_INTERVAL_MS = 30 * 1000;
+  const CHECK_INTERVAL_MS = 15 * 1000;
   const CLOUD_SYNC_INTERVAL_MS = 10 * 60 * 1000;
   const TOKEN_PREFIX = 'MNTRIAL-';
   const ZALO_ADMIN_URL = 'https://zalo.me/0339998261';
@@ -62,10 +62,12 @@
   const LS_MID_KEY = 'mn_mob_mid_seed_v1';
   const LS_TRIAL_KEY = 'mn_mob_trial_anchor_v2';
   const LS_LICENSE_KEY = 'mn_mob_signed_lic_v1';
+  const LS_HWM_KEY = 'mn_mob_clock_hwm_v1';
   const IDB_NAME = 'minnote-mobile-lic-db';
   const IDB_STORE = 'kv';
   const FS_TRIAL_PATH = '.mn_trial_anchor_v2.dat';
   const FS_LIC_PATH = '.mn_signed_lic_v1.dat';
+  const FS_HWM_PATH = '.mn_clock_hwm_v1.dat';
 
   function deobfuscate(arr) {
     let out = '';
@@ -304,6 +306,33 @@
     } catch (_) {}
   }
 
+  // ---- Monotonic Clock High-Water Mark (HWM) across LS + IDB + Capacitor FS ----
+  async function readClockHwmMs() {
+    let best = 0;
+    const consider = function (raw) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > best) best = n;
+    };
+    try { consider(localStorage.getItem(LS_HWM_KEY)); } catch (_) {}
+    consider(await idbGet(LS_HWM_KEY));
+    if (isCapacitorNative()) {
+      consider(await fsReadText(FS_HWM_PATH));
+    }
+    return best;
+  }
+
+  async function writeClockHwmMs(ms) {
+    if (!Number.isFinite(ms) || ms <= 0) return;
+    const prev = await readClockHwmMs();
+    if (ms <= prev) return;
+    const val = String(Math.floor(ms));
+    try { localStorage.setItem(LS_HWM_KEY, val); } catch (_) {}
+    await idbSet(LS_HWM_KEY, val);
+    if (isCapacitorNative()) {
+      await fsWriteText(FS_HWM_PATH, val);
+    }
+  }
+
   // ---- Persistent Mobile Device / Machine ID (XXXX-XXXX-XXXX) ----
   let cachedMachineId = null;
   async function getOrCreateMachineId() {
@@ -521,7 +550,10 @@
         status: status,
         tier: tier,
         name: name,
+        rawExpiry: expiry,
         expiry: trialExpMs ? ('Đến ' + formatLocalDateTime(trialExpMs)) : expiry,
+        expiresMs: (expMs !== null && Number.isFinite(expMs)) ? expMs : null,
+        leaseExpMs: (leaseExpMs !== null && Number.isFinite(leaseExpMs)) ? leaseExpMs : null,
         expiresUtc: trialExpIso || leaseExpIso || null,
         signedAt: signedAtIso,
         features: features,
@@ -541,7 +573,7 @@
     if (isCapacitorNative()) await fsWriteText(FS_LIC_PATH, raw);
   }
 
-  async function loadCachedCloudLicense(mid, nowMs) {
+  async function loadCachedCloudLicense(mid, effectiveNowMs) {
     const candidates = [];
     try {
       const ls = localStorage.getItem(LS_LICENSE_KEY);
@@ -553,20 +585,23 @@
       const fsVal = await fsReadText(FS_LIC_PATH);
       if (fsVal) candidates.push(fsVal);
     }
+    let expiredCandidate = null;
     for (let i = 0; i < candidates.length; i++) {
       try {
         const obj = JSON.parse(candidates[i]);
-        const verified = await verifySignedCloudLicense(obj.signedPayload, obj.signature, mid, nowMs);
+        const verified = await verifySignedCloudLicense(obj.signedPayload, obj.signature, mid, effectiveNowMs);
         if (!verified) continue;
         // Time-limited licenses require online sync within 14 days (same as Windows)
-        const expMs = parseExpiryDateUtcMs(verified.expiry);
-        if (expMs !== null && (!obj.checkedAtMs || (nowMs - obj.checkedAtMs) > 14 * 86400000)) {
+        const hasTimeLimit = verified.expiresMs !== null || verified.leaseExpMs !== null;
+        if (hasTimeLimit && (!obj.checkedAtMs || (effectiveNowMs - obj.checkedAtMs) > 14 * 86400000)) {
+          if (!verified.isActive) expiredCandidate = expiredCandidate || verified;
           continue;
         }
-        return verified;
+        if (verified.isActive) return verified;
+        expiredCandidate = expiredCandidate || verified;
       } catch (_) {}
     }
-    return null;
+    return expiredCandidate;
   }
 
   async function fetchCloudLicense(mid) {
@@ -953,7 +988,7 @@
   // ---- UI Rendering (Hard Lock Overlay + Status Pill + Activation Sheet) ----
   let currentState = {
     ready: false,
-    allowed: true,
+    allowed: false,
     locked: false,
     machineId: '',
     mode: 'checking', // 'cloud' | 'trial' | 'gift' | 'locked'
@@ -963,6 +998,63 @@
     expiryText: ''
   };
   let guardObserver = null;
+  let expiryTimerId = 0;
+  let pendingDomApply = false;
+  let inputGuardInstalled = false;
+  let lastCloudCap = null;
+  let lastGiftCap = null;
+  let pendingUpdateInfo = null;
+
+  function clearExpiryTimer() {
+    if (expiryTimerId) {
+      clearTimeout(expiryTimerId);
+      expiryTimerId = 0;
+    }
+  }
+
+  function scheduleExpiryTimer(targetMs, refNowMs) {
+    clearExpiryTimer();
+    if (!Number.isFinite(targetMs) || !Number.isFinite(refNowMs)) return;
+    const delayMs = targetMs - refNowMs + 500;
+    if (delayMs <= 0) return;
+    const capped = Math.min(2147483647, Math.max(500, Math.floor(delayMs)));
+    expiryTimerId = setTimeout(function () {
+      expiryTimerId = 0;
+      refreshLicenseState(true);
+    }, capped);
+  }
+
+  function installInputLockGuards() {
+    if (inputGuardInstalled || typeof document === 'undefined' || !document.addEventListener) return;
+    inputGuardInstalled = true;
+    const blockIfLocked = function (e) {
+      if (!currentState.locked) return;
+      const target = e && e.target;
+      if (target && typeof target.closest === 'function') {
+        if (target.closest('#mn-mobile-lock-overlay') || target.closest('#mn-mobile-upd-sheet')) {
+          return;
+        }
+      }
+      if (e && typeof e.preventDefault === 'function') e.preventDefault();
+      if (e && typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+    };
+    ['pointerdown', 'touchstart', 'mousedown', 'keydown'].forEach(function (evtName) {
+      document.addEventListener(evtName, blockIfLocked, true);
+    });
+  }
+
+  function syncLockUpdateBanner(ov) {
+    const targetOv = ov || document.getElementById('mn-mobile-lock-overlay');
+    if (!targetOv) return;
+    const updBtn = targetOv.querySelector('#mn-mob-lock-upd-btn');
+    if (!updBtn) return;
+    if (pendingUpdateInfo && pendingUpdateInfo.hasUpdate && pendingUpdateInfo.remoteVersion) {
+      updBtn.textContent = 'Cập nhật ngay lên v' + pendingUpdateInfo.remoteVersion;
+      updBtn.classList.add('is-visible');
+    } else {
+      updBtn.classList.remove('is-visible');
+    }
+  }
 
   function copyTextSafe(text) {
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
@@ -1007,6 +1099,7 @@
       '    <button type="button" class="mn-mob-btn-primary" id="mn-mob-lock-recheck">Kiểm tra trực tuyến</button>',
       '    <a class="mn-mob-btn-secondary" href="' + ZALO_ADMIN_URL + '" target="_blank" rel="noopener">Zalo Admin (' + ADMIN_PHONE + ')</a>',
       '  </div>',
+      '  <button type="button" class="mn-mob-btn-secondary mn-mob-lock-upd-btn" id="mn-mob-lock-upd-btn">Cập nhật phiên bản mới</button>',
       '</div>'
     ].join('');
 
@@ -1041,6 +1134,12 @@
         msgEl.className = 'mn-mob-gift-msg is-err';
       }
     });
+    ov.querySelector('#mn-mob-lock-upd-btn').addEventListener('click', function () {
+      if (window.__minnoteMobileUpdater && typeof window.__minnoteMobileUpdater.openModal === 'function') {
+        window.__minnoteMobileUpdater.openModal(pendingUpdateInfo);
+      }
+    });
+    syncLockUpdateBanner(ov);
 
     return ov;
   }
@@ -1072,6 +1171,7 @@
       '  </div>',
       '  <div class="mn-mob-lock-actions">',
       '    <button type="button" class="mn-mob-btn-primary" id="mn-mob-sheet-recheck">Kiểm tra trực tuyến</button>',
+      '    <button type="button" class="mn-mob-btn-secondary" id="mn-mob-sheet-update">Kiểm tra cập nhật</button>',
       '    <a class="mn-mob-btn-secondary" href="' + ZALO_ADMIN_URL + '" target="_blank" rel="noopener">Zalo Admin (' + ADMIN_PHONE + ')</a>',
       '  </div>',
       '</div>'
@@ -1107,6 +1207,23 @@
       msgEl.textContent = currentState.reason;
       msgEl.className = 'mn-mob-gift-msg ' + (currentState.allowed ? 'is-ok' : 'is-err');
     });
+    sheet.querySelector('#mn-mob-sheet-update').addEventListener('click', async function () {
+      const btn = sheet.querySelector('#mn-mob-sheet-update');
+      if (!window.__minnoteMobileUpdater || typeof window.__minnoteMobileUpdater.checkForUpdate !== 'function') return;
+      btn.disabled = true;
+      const oldText = btn.textContent;
+      btn.textContent = 'Đang kiểm tra...';
+      try {
+        const res = await window.__minnoteMobileUpdater.checkForUpdate(true);
+        if (res && res.hasUpdate) {
+          sheet.classList.remove('is-open');
+          window.__minnoteMobileUpdater.openModal(res);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    });
     return sheet;
   }
 
@@ -1132,37 +1249,57 @@
   }
 
   function applyStateToDom() {
-    if (!document.body) return;
+    if (!document.body) {
+      if (!pendingDomApply && typeof document.addEventListener === 'function') {
+        pendingDomApply = true;
+        document.addEventListener('DOMContentLoaded', function () {
+          pendingDomApply = false;
+          applyStateToDom();
+        }, { once: true });
+      }
+      return;
+    }
     const root = document.documentElement;
     if (currentState.locked) {
+      installInputLockGuards();
       root.classList.add('mn-license-locked');
       const ov = ensureLockOverlay();
       ov.querySelector('#mn-mob-lock-title').textContent = currentState.title || 'MinNote đang bị khóa';
       ov.querySelector('#mn-mob-lock-reason').textContent = currentState.reason || '';
       ov.querySelector('#mn-mob-lock-mid').textContent = currentState.machineId || '----';
       ov.classList.add('is-visible');
+      ov.style.display = 'flex';
+      syncLockUpdateBanner(ov);
 
       const pill = document.getElementById('mn-mobile-lic-pill');
       if (pill) pill.style.display = 'none';
       const sheet = document.getElementById('mn-mobile-lic-sheet');
       if (sheet) sheet.classList.remove('is-open');
 
-      if (!guardObserver) {
+      if (!guardObserver && typeof MutationObserver === 'function') {
         guardObserver = new MutationObserver(function () {
           if (!currentState.locked) return;
           if (!document.documentElement.classList.contains('mn-license-locked')) {
             document.documentElement.classList.add('mn-license-locked');
           }
-          if (!document.getElementById('mn-mobile-lock-overlay')) {
+          const curOv = document.getElementById('mn-mobile-lock-overlay');
+          if (!curOv) {
             applyStateToDom();
+          } else {
+            if (!curOv.classList.contains('is-visible')) curOv.classList.add('is-visible');
+            if (curOv.style.display !== 'flex') curOv.style.display = 'flex';
           }
         });
         guardObserver.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        guardObserver.observe(ov, { attributes: true, attributeFilter: ['class', 'style'] });
       }
     } else {
       root.classList.remove('mn-license-locked');
       const ov = document.getElementById('mn-mobile-lock-overlay');
-      if (ov) ov.classList.remove('is-visible');
+      if (ov) {
+        ov.classList.remove('is-visible');
+        ov.style.display = '';
+      }
 
       const pill = ensureLicensePill();
       pill.textContent = currentState.badgeText || 'MinNote';
@@ -1177,145 +1314,10 @@
     }
   }
 
-  let lastCloudSyncMs = 0;
-  async function refreshLicenseState(forceOnline) {
-    const mid = await getOrCreateMachineId();
-    const nowMs = getNowMs();
-    let serverMs = null;
-
-    // 1. Check cached signed Cloud license first (instant offline unlock for paid users)
-    let cloudLic = await loadCachedCloudLicense(mid, nowMs);
-
-    // 2. Sync online with Supabase when forced or every 10 minutes
-    let cloudReachable = false;
-    let cloudFound = false;
-    const shouldSyncCloud = !!forceOnline || (!cloudLic && nowMs - lastCloudSyncMs > CLOUD_SYNC_INTERVAL_MS) || (nowMs - lastCloudSyncMs > CLOUD_SYNC_INTERVAL_MS);
-    if (shouldSyncCloud) {
-      lastCloudSyncMs = nowMs;
-      const rpc = await fetchCloudLicense(mid);
-      if (rpc.reachable) {
-        cloudReachable = true;
-        cloudFound = !!rpc.found;
-        serverMs = rpc.serverMs;
-        if (rpc.found && rpc.signedPayload && rpc.signature) {
-          let verified = await verifySignedCloudLicense(rpc.signedPayload, rpc.signature, mid, serverMs || nowMs);
-          if (verified && verified.isActive && !verified.kb) {
-            const lease = await callSupabaseEdge('refresh-capability-lease', { machine_id: mid });
-            if (lease.reachable && lease.ok && lease.signedPayload && lease.signature) {
-              const upgraded = await verifySignedCloudLicense(lease.signedPayload, lease.signature, mid, lease.serverMs || serverMs || nowMs);
-              if (upgraded && upgraded.kb) {
-                verified = upgraded;
-                await saveCachedCloudLicense(lease.signedPayload, lease.signature, lease.serverMs || serverMs || nowMs);
-              }
-            }
-          }
-          if (verified) {
-            cloudLic = verified;
-            await saveCachedCloudLicense(verified.signedPayload, verified.signature, serverMs || nowMs);
-          }
-        }
-      }
-    }
-
-    if (cloudLic && cloudLic.isCloudSigned) {
-      await syncVaultCapabilityFromCloud(cloudLic, mid);
-      if (cloudLic.isActive) {
-        currentState = {
-          ready: true,
-          allowed: true,
-          locked: false,
-          machineId: mid,
-          mode: cloudLic.status === 'trial' ? 'trial' : 'cloud',
-          title: cloudLic.status === 'trial' ? 'Dùng thử 1 ngày (Supabase)' : 'Đã kích hoạt',
-          reason: 'Chủ sở hữu: ' + cloudLic.name + ' • Gói: ' + cloudLic.tier + ' • Hạn dùng: ' + cloudLic.expiry,
-          badgeText: cloudLic.tier,
-          expiryText: cloudLic.expiry
-        };
-        applyStateToDom();
-        return currentState;
-      }
-      // Paid/trial license explicitly revoked or expired on Cloud -> HARD LOCK
-      currentState = {
-        ready: true,
-        allowed: false,
-        locked: true,
-        machineId: mid,
-        mode: 'locked',
-        title: cloudLic.isRevoked ? 'Bản quyền đã bị khóa' : 'Bản quyền đã hết hạn',
-        reason: cloudLic.isRevoked
-          ? 'Bản quyền của thiết bị này đã bị Quản trị viên thu hồi. Liên hệ Admin để được hỗ trợ.'
-          : 'Bản quyền của thiết bị này đã hết hạn (' + cloudLic.expiry + '). Nhập khóa tặng dùng thử hoặc liên hệ Admin để gia hạn.',
-        badgeText: 'Hết hạn',
-        expiryText: cloudLic.expiry
-      };
-      applyStateToDom();
-      return currentState;
-    }
-
-    // 3. Kiểm tra Khóa tặng dùng thử MNTRIAL-... đã ký ECDSA P-256 từ Admin (nếu có)
-    const trial = await evaluateTrial(mid, false, serverMs);
-    if (trial.exists && trial.isGift && trial.isActive && trial.giftProofToken) {
-      await syncVaultCapabilityFromGift(trial.giftProofToken, mid, trial.expiresMs);
-      const expDisplay = 'Đến ' + formatLocalDateTime(trial.expiresMs);
-      const rem = formatRemaining(trial.expiresMs, trial.effectiveNowMs);
-      const kindLabel = trial.giftLabel || 'Khóa tặng dùng thử';
-      currentState = {
-        ready: true,
-        allowed: true,
-        locked: false,
-        machineId: mid,
-        mode: 'gift',
-        title: kindLabel,
-        reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
-        badgeText: 'Tặng: ' + rem,
-        expiryText: expDisplay
-      };
-      applyStateToDom();
-      return currentState;
-    }
-
-    // 4. PA1: Gọi Supabase Edge Function `claim-trial` (cấp 1 lần/thiết bị + key_bundle ký ECDSA P-256)
-    if (cloudReachable && !cloudFound) {
-      const claim = await callSupabaseEdge('claim-trial', { machine_id: mid, app_version: 'mobile' });
-      if (claim.reachable && claim.ok && claim.signedPayload && claim.signature) {
-        const signedTrial = await verifySignedCloudLicense(claim.signedPayload, claim.signature, mid, claim.serverMs || serverMs || nowMs);
-        if (signedTrial && signedTrial.isActive) {
-          await saveCachedCloudLicense(claim.signedPayload, claim.signature, claim.serverMs || serverMs || nowMs);
-          await syncVaultCapabilityFromCloud(signedTrial, mid);
-          currentState = {
-            ready: true,
-            allowed: true,
-            locked: false,
-            machineId: mid,
-            mode: 'trial',
-            title: 'Dùng thử 1 ngày (Supabase)',
-            reason: 'Đã xác thực máy chủ Supabase • Hạn dùng: ' + signedTrial.expiry,
-            badgeText: 'Dùng thử 1 ngày',
-            expiryText: signedTrial.expiry
-          };
-          applyStateToDom();
-          return currentState;
-        }
-      }
-      if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
-        window.MinNoteVault.clearCapabilitySession();
-      }
-      currentState = {
-        ready: true,
-        allowed: false,
-        locked: true,
-        machineId: mid,
-        mode: 'locked',
-        title: claim.status === 'trial_expired' ? 'Đã hết hạn dùng thử 1 ngày' : 'Chưa xác thực bản quyền',
-        reason: claim.message || 'Thiết bị chưa được máy chủ Supabase cấp quyền. Vui lòng nhập Khóa tặng MNTRIAL-... hoặc gửi Mã thiết bị cho Quản trị viên.',
-        badgeText: 'Đã khóa',
-        expiryText: 'Chưa kích hoạt'
-      };
-      applyStateToDom();
-      return currentState;
-    }
-
-    // PA1 Fail-closed khi offline lần đầu (không tự phát bản dùng thử nếu chưa có xác nhận Supabase/Admin)
+  function failClosedState(title, reason, mid) {
+    clearExpiryTimer();
+    lastCloudCap = null;
+    lastGiftCap = null;
     if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
       window.MinNoteVault.clearCapabilitySession();
     }
@@ -1323,18 +1325,293 @@
       ready: true,
       allowed: false,
       locked: true,
-      machineId: mid,
+      machineId: mid || currentState.machineId || '----',
       mode: 'locked',
-      title: trial.isTampered ? 'Phát hiện đồng hồ hệ thống không hợp lệ' : 'Cần xác thực bản quyền',
-      reason: trial.isTampered
-        ? 'Phát hiện đồng hồ thiết bị bị chỉnh lùi hoặc dữ liệu dùng thử bị chỉnh sửa. Vui lòng đồng bộ lại ngày giờ chuẩn và liên hệ Admin để kích hoạt.'
-        : 'Cần kết nối mạng lần đầu để máy chủ Supabase xác thực & cấp gói dùng thử 1 ngày (hoặc nhập Khóa tặng dùng thử MNTRIAL-... từ Quản trị viên).',
+      title: title || 'Cần xác thực bản quyền',
+      reason: reason || 'Không thể xác thực trạng thái bản quyền trên thiết bị này.',
       badgeText: 'Đã khóa',
-      expiryText: 'Chưa kích hoạt'
+      expiryText: 'Đã khóa'
     };
-
     applyStateToDom();
     return currentState;
+  }
+
+  let lastCloudSyncMs = 0;
+  async function refreshLicenseState(forceOnline) {
+    try {
+      if (!window.crypto || !window.crypto.subtle) {
+        return failClosedState(
+          'Môi trường không hỗ trợ xác thực bảo mật',
+          'Trình duyệt đang chạy không có WebCrypto (cần HTTPS hoặc ứng dụng MinNote chính thức). Vui lòng mở lại qua HTTPS hoặc cài ứng dụng MinNote.',
+          currentState.machineId
+        );
+      }
+
+      const mid = await getOrCreateMachineId();
+      const nowMs = getNowMs();
+      const prevHwm = await readClockHwmMs();
+      let clockRolledBack = prevHwm > 0 && nowMs < prevHwm - 10 * 60 * 1000;
+      let effectiveNowMs = Math.max(nowMs, prevHwm);
+      await writeClockHwmMs(effectiveNowMs);
+      let serverMs = null;
+
+      // 1. Check cached signed Cloud license first (instant offline unlock for valid non-expired users)
+      let cloudLic = await loadCachedCloudLicense(mid, effectiveNowMs);
+
+      // 2. Sync online with Supabase when forced, near/past trial expiry, clock rollback, or every 10 minutes
+      let cloudReachable = false;
+      let cloudFound = false;
+      const isNearOrPastTrialExpiry = !!(
+        cloudLic &&
+        cloudLic.status === 'trial' &&
+        (
+          !cloudLic.isActive ||
+          (cloudLic.expiresMs !== null && effectiveNowMs >= cloudLic.expiresMs - 5 * 60 * 1000)
+        )
+      );
+      const shouldSyncCloud =
+        !!forceOnline ||
+        !cloudLic ||
+        !cloudLic.isActive ||
+        isNearOrPastTrialExpiry ||
+        clockRolledBack ||
+        (effectiveNowMs - lastCloudSyncMs > CLOUD_SYNC_INTERVAL_MS);
+
+      if (shouldSyncCloud) {
+        lastCloudSyncMs = effectiveNowMs;
+        const rpc = await fetchCloudLicense(mid);
+        if (rpc.reachable) {
+          cloudReachable = true;
+          cloudFound = !!rpc.found;
+          serverMs = rpc.serverMs;
+          if (Number.isFinite(serverMs)) {
+            if (nowMs < serverMs - 2 * 3600 * 1000) clockRolledBack = true;
+            if (serverMs > effectiveNowMs) {
+              effectiveNowMs = serverMs;
+              await writeClockHwmMs(effectiveNowMs);
+            }
+          }
+          if (rpc.found && rpc.signedPayload && rpc.signature) {
+            let verified = await verifySignedCloudLicense(rpc.signedPayload, rpc.signature, mid, effectiveNowMs);
+            if (verified && verified.isActive && !verified.kb) {
+              const lease = await callSupabaseEdge('refresh-capability-lease', { machine_id: mid });
+              if (lease.reachable && lease.ok && lease.signedPayload && lease.signature) {
+                const upgraded = await verifySignedCloudLicense(lease.signedPayload, lease.signature, mid, lease.serverMs || effectiveNowMs);
+                if (upgraded && upgraded.kb) {
+                  verified = upgraded;
+                  await saveCachedCloudLicense(lease.signedPayload, lease.signature, lease.serverMs || effectiveNowMs);
+                }
+              }
+            }
+            if (verified) {
+              cloudLic = verified;
+              await saveCachedCloudLicense(verified.signedPayload, verified.signature, effectiveNowMs);
+            }
+          } else if (cloudLic) {
+            // Re-verify cached cloudLic against updated effectiveNowMs (e.g. from serverMs)
+            cloudLic = await verifySignedCloudLicense(cloudLic.signedPayload, cloudLic.signature, mid, effectiveNowMs) || cloudLic;
+          }
+        }
+      }
+
+      if (cloudLic && cloudLic.isCloudSigned) {
+        if (cloudLic.isActive) {
+          if (cloudLic.status === 'trial' && clockRolledBack && !cloudReachable) {
+            clearExpiryTimer();
+            return failClosedState(
+              'Phát hiện đồng hồ hệ thống không hợp lệ',
+              'Đồng hồ thiết bị bị chỉnh lùi khi ngoại tuyến. Vui lòng bật cập nhật ngày giờ tự động hoặc kết nối mạng để xác thực lại gói dùng thử.',
+              mid
+            );
+          }
+          lastCloudCap = { lic: cloudLic, mid: mid };
+          lastGiftCap = null;
+          await syncVaultCapabilityFromCloud(cloudLic, mid);
+          const nextExpMs = cloudLic.expiresMs !== null ? cloudLic.expiresMs : cloudLic.leaseExpMs;
+          if (nextExpMs !== null && Number.isFinite(nextExpMs)) {
+            scheduleExpiryTimer(nextExpMs, effectiveNowMs);
+          } else {
+            clearExpiryTimer();
+          }
+          currentState = {
+            ready: true,
+            allowed: true,
+            locked: false,
+            machineId: mid,
+            mode: cloudLic.status === 'trial' ? 'trial' : 'cloud',
+            title: cloudLic.status === 'trial' ? 'Dùng thử 1 ngày (Supabase)' : 'Đã kích hoạt',
+            reason: 'Chủ sở hữu: ' + cloudLic.name + ' • Gói: ' + cloudLic.tier + ' • Hạn dùng: ' + cloudLic.expiry,
+            badgeText: cloudLic.status === 'trial' && nextExpMs ? ('Dùng thử: ' + formatRemaining(nextExpMs, effectiveNowMs)) : cloudLic.tier,
+            expiryText: cloudLic.expiry
+          };
+          applyStateToDom();
+          return currentState;
+        }
+
+        // Revoked license ALWAYS hard-locks immediately
+        if (cloudLic.isRevoked) {
+          clearExpiryTimer();
+          lastCloudCap = null;
+          lastGiftCap = null;
+          if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+            window.MinNoteVault.clearCapabilitySession();
+          }
+          currentState = {
+            ready: true,
+            allowed: false,
+            locked: true,
+            machineId: mid,
+            mode: 'locked',
+            title: 'Bản quyền đã bị khóa',
+            reason: 'Bản quyền của thiết bị này đã bị Quản trị viên thu hồi. Liên hệ Admin để được hỗ trợ.',
+            badgeText: 'Đã khóa',
+            expiryText: cloudLic.expiry
+          };
+          applyStateToDom();
+          return currentState;
+        }
+
+        // Expired cloud trial/license: allow valid active Admin Gift Key (MNTRIAL-...) before hard-locking
+        const giftFallback = await evaluateTrial(mid, false, effectiveNowMs);
+        if (giftFallback.exists && giftFallback.isGift && giftFallback.isActive && giftFallback.giftProofToken) {
+          lastCloudCap = null;
+          lastGiftCap = { token: giftFallback.giftProofToken, mid: mid, expiresMs: giftFallback.expiresMs };
+          await syncVaultCapabilityFromGift(giftFallback.giftProofToken, mid, giftFallback.expiresMs);
+          scheduleExpiryTimer(giftFallback.expiresMs, giftFallback.effectiveNowMs);
+          const expDisplay = 'Đến ' + formatLocalDateTime(giftFallback.expiresMs);
+          const rem = formatRemaining(giftFallback.expiresMs, giftFallback.effectiveNowMs);
+          const kindLabel = giftFallback.giftLabel || 'Khóa tặng dùng thử';
+          currentState = {
+            ready: true,
+            allowed: true,
+            locked: false,
+            machineId: mid,
+            mode: 'gift',
+            title: kindLabel,
+            reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
+            badgeText: 'Tặng: ' + rem,
+            expiryText: expDisplay
+          };
+          applyStateToDom();
+          return currentState;
+        }
+
+        // Cloud trial/license expired -> HARD LOCK
+        clearExpiryTimer();
+        lastCloudCap = null;
+        lastGiftCap = null;
+        if (window.MinNoteVault && typeof window.MinNoteVault.clearCapabilitySession === 'function') {
+          window.MinNoteVault.clearCapabilitySession();
+        }
+        currentState = {
+          ready: true,
+          allowed: false,
+          locked: true,
+          machineId: mid,
+          mode: 'locked',
+          title: cloudLic.status === 'trial' ? 'Đã hết hạn dùng thử 1 ngày' : 'Bản quyền đã hết hạn',
+          reason: cloudLic.status === 'trial'
+            ? 'Gói dùng thử 1 ngày trên thiết bị này đã hết hạn (' + cloudLic.expiry + '). Nhập Khóa tặng MNTRIAL-... hoặc gửi Mã thiết bị cho Quản trị viên để kích hoạt.'
+            : 'Bản quyền của thiết bị này đã hết hạn (' + cloudLic.expiry + '). Nhập khóa tặng dùng thử hoặc liên hệ Admin để gia hạn.',
+          badgeText: 'Hết hạn',
+          expiryText: cloudLic.expiry
+        };
+        applyStateToDom();
+        return currentState;
+      }
+
+      // 3. Kiểm tra Khóa tặng dùng thử MNTRIAL-... đã ký ECDSA P-256 từ Admin (nếu có)
+      const trial = await evaluateTrial(mid, false, effectiveNowMs);
+      if (trial.exists && trial.isGift && trial.isActive && trial.giftProofToken) {
+        lastCloudCap = null;
+        lastGiftCap = { token: trial.giftProofToken, mid: mid, expiresMs: trial.expiresMs };
+        await syncVaultCapabilityFromGift(trial.giftProofToken, mid, trial.expiresMs);
+        scheduleExpiryTimer(trial.expiresMs, trial.effectiveNowMs);
+        const expDisplay = 'Đến ' + formatLocalDateTime(trial.expiresMs);
+        const rem = formatRemaining(trial.expiresMs, trial.effectiveNowMs);
+        const kindLabel = trial.giftLabel || 'Khóa tặng dùng thử';
+        currentState = {
+          ready: true,
+          allowed: true,
+          locked: false,
+          machineId: mid,
+          mode: 'gift',
+          title: kindLabel,
+          reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
+          badgeText: 'Tặng: ' + rem,
+          expiryText: expDisplay
+        };
+        applyStateToDom();
+        return currentState;
+      }
+
+      // 4. PA1: Gọi Supabase Edge Function `claim-trial` (cấp 1 lần/thiết bị + key_bundle ký ECDSA P-256)
+      if (cloudReachable && !cloudFound) {
+        const claim = await callSupabaseEdge('claim-trial', { machine_id: mid, app_version: 'mobile' });
+        if (Number.isFinite(claim.serverMs) && claim.serverMs > effectiveNowMs) {
+          effectiveNowMs = claim.serverMs;
+          await writeClockHwmMs(effectiveNowMs);
+        }
+        if (claim.reachable && claim.ok && claim.signedPayload && claim.signature) {
+          const signedTrial = await verifySignedCloudLicense(claim.signedPayload, claim.signature, mid, effectiveNowMs);
+          if (signedTrial && signedTrial.isActive) {
+            await saveCachedCloudLicense(claim.signedPayload, claim.signature, effectiveNowMs);
+            lastCloudCap = { lic: signedTrial, mid: mid };
+            lastGiftCap = null;
+            await syncVaultCapabilityFromCloud(signedTrial, mid);
+            if (signedTrial.expiresMs !== null && Number.isFinite(signedTrial.expiresMs)) {
+              scheduleExpiryTimer(signedTrial.expiresMs, effectiveNowMs);
+            }
+            currentState = {
+              ready: true,
+              allowed: true,
+              locked: false,
+              machineId: mid,
+              mode: 'trial',
+              title: 'Dùng thử 1 ngày (Supabase)',
+              reason: 'Đã xác thực máy chủ Supabase • Hạn dùng: ' + signedTrial.expiry,
+              badgeText: signedTrial.expiresMs ? ('Dùng thử: ' + formatRemaining(signedTrial.expiresMs, effectiveNowMs)) : 'Dùng thử 1 ngày',
+              expiryText: signedTrial.expiry
+            };
+            applyStateToDom();
+            return currentState;
+          }
+        }
+        return failClosedState(
+          claim.status === 'trial_expired' ? 'Đã hết hạn dùng thử 1 ngày' : 'Chưa xác thực bản quyền',
+          claim.message || 'Thiết bị chưa được máy chủ Supabase cấp quyền. Vui lòng nhập Khóa tặng MNTRIAL-... hoặc gửi Mã thiết bị cho Quản trị viên.',
+          mid
+        );
+      }
+
+      // PA1 Fail-closed khi offline lần đầu hoặc hết hạn khóa tặng
+      if (trial.isTampered || clockRolledBack) {
+        return failClosedState(
+          'Phát hiện đồng hồ hệ thống không hợp lệ',
+          'Phát hiện đồng hồ thiết bị bị chỉnh lùi hoặc dữ liệu dùng thử bị chỉnh sửa. Vui lòng đồng bộ lại ngày giờ chuẩn và liên hệ Admin để kích hoạt.',
+          mid
+        );
+      }
+      if (trial.exists && trial.isGift && !trial.isActive) {
+        return failClosedState(
+          'Đã hết hạn khóa tặng dùng thử',
+          'Thời gian sử dụng khóa tặng trên thiết bị này đã kết thúc (Đến ' + formatLocalDateTime(trial.expiresMs) + '). Nhập khóa mới hoặc gửi Mã thiết bị cho Quản trị viên để kích hoạt.',
+          mid
+        );
+      }
+      return failClosedState(
+        'Cần xác thực bản quyền',
+        'Cần kết nối mạng lần đầu để máy chủ Supabase xác thực & cấp gói dùng thử 1 ngày (hoặc nhập Khóa tặng dùng thử MNTRIAL-... từ Quản trị viên).',
+        mid
+      );
+    } catch (err) {
+      console.error('[MinNoteMobileLicense] refreshLicenseState error:', err);
+      return failClosedState(
+        'Lỗi kiểm tra bản quyền',
+        'Không thể xác minh trạng thái bản quyền (' + String((err && err.message) || err || 'Lỗi không xác định') + '). Vui lòng kiểm tra kết nối mạng hoặc liên hệ Quản trị viên.',
+        currentState.machineId
+      );
+    }
   }
 
   // Public API
@@ -1345,24 +1622,44 @@
     redeemGiftKey: redeemGiftKeyOnMobile,
     verifyGiftToken: verifyGiftTrialToken,
     openModal: openLicenseModal,
-    isLocked: function () { return !!currentState.locked; }
+    isLocked: function () { return !!currentState.locked; },
+    setUpdateInfo: function (info) {
+      pendingUpdateInfo = info || null;
+      syncLockUpdateBanner();
+    }
   };
 
+  function resyncVaultIfLoaded() {
+    if (currentState.locked || !currentState.ready || !window.MinNoteVault) return;
+    if (lastCloudCap && lastCloudCap.lic) {
+      syncVaultCapabilityFromCloud(lastCloudCap.lic, lastCloudCap.mid).catch(function () {});
+    } else if (lastGiftCap && lastGiftCap.token) {
+      syncVaultCapabilityFromGift(lastGiftCap.token, lastGiftCap.mid, lastGiftCap.expiresMs).catch(function () {});
+    }
+  }
+
   function boot() {
-    refreshLicenseState(false).catch(function () {});
-    setInterval(function () { refreshLicenseState(false).catch(function () {}); }, CHECK_INTERVAL_MS);
+    const runCheck = function (force) {
+      refreshLicenseState(!!force).catch(function (err) {
+        console.error('[MinNoteMobileLicense] boot check failed:', err);
+        failClosedState('Lỗi kiểm tra bản quyền', 'Không thể xác minh bản quyền thiết bị. Vui lòng thử lại.', currentState.machineId);
+      });
+    };
+    runCheck(false);
+    setInterval(function () { runCheck(false); }, CHECK_INTERVAL_MS);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible') refreshLicenseState(false).catch(function () {});
+      if (document.visibilityState === 'visible') runCheck(false);
     });
     window.addEventListener('focus', function () {
-      refreshLicenseState(false).catch(function () {});
+      runCheck(false);
     });
+    window.addEventListener('load', resyncVaultIfLoaded);
     if (isCapacitorNative()) {
       const appPlugin = getCapPlugin('App');
       if (appPlugin && typeof appPlugin.addListener === 'function') {
         try {
           appPlugin.addListener('appStateChange', function (st) {
-            if (st && st.isActive) refreshLicenseState(false).catch(function () {});
+            if (st && st.isActive) runCheck(false);
           });
         } catch (_) {}
       }

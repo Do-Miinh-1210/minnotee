@@ -279,6 +279,24 @@ function patchIosProject(versionName, versionCode) {
   console.log(`[mobile_prepare] Patched iOS Info.plist (version=${versionName}, build=${versionCode})`);
 }
 
+function stampWebVersion(targetDir, versionName) {
+  const swPath = path.join(targetDir, 'sw-mobile.js');
+  if (fs.existsSync(swPath)) {
+    let sw = fs.readFileSync(swPath, 'utf8');
+    sw = sw.replace(/CACHE_VERSION\s*=\s*['"][^'"]*['"]/, `CACHE_VERSION="${versionName}"`);
+    sw = sw.replace(/const CACHE_VERSION = ['"][^'"]*['"]/, `const CACHE_VERSION = '${versionName}'`);
+    fs.writeFileSync(swPath, sw, 'utf8');
+  }
+  const indexPath = path.join(targetDir, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    let html = fs.readFileSync(indexPath, 'utf8');
+    if (/<meta\s+name=["']minnote-version["']/i.test(html)) {
+      html = html.replace(/(<meta\s+name=["']minnote-version["']\s+content=["'])[^"']*(["'])/i, `$1${versionName}$2`);
+    }
+    fs.writeFileSync(indexPath, html, 'utf8');
+  }
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const { versionName, versionCode } = readAppVersion();
@@ -291,6 +309,7 @@ function main() {
 
   if (opts.skipSync) {
     hardenWebBundle(WWW_DIR);
+    stampWebVersion(WWW_DIR, versionName);
     console.log('[mobile_prepare] --skip-sync specified; done.');
     return;
   }
@@ -302,6 +321,7 @@ function main() {
 
   // 1b. Harden mobile/www (verify encrypted vault, strip .map, selectively minify first-party JS)
   hardenWebBundle(WWW_DIR);
+  stampWebVersion(WWW_DIR, versionName);
 
   const platforms = opts.platform === 'all' ? ['android', 'ios'] : [opts.platform];
   for (const plat of platforms) {

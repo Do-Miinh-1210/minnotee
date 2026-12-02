@@ -143,11 +143,30 @@ function hardenPwaStage(stageDir) {
   console.log(`[mobile_build_pwa] Hardened PWA bundle: minifiedJs=${minifiedJs} (saved ${(savedBytes / 1024).toFixed(1)} KB), removedMaps=${removedMaps}, esbuild=${Boolean(esbuild)}`);
 }
 
+function stampVersionMetadata(targetDir, version) {
+  const swPath = path.join(targetDir, 'sw-mobile.js');
+  if (fs.existsSync(swPath)) {
+    let sw = fs.readFileSync(swPath, 'utf8');
+    sw = sw.replace(/CACHE_VERSION\s*=\s*['"][^'"]*['"]/, `CACHE_VERSION="${version}"`);
+    sw = sw.replace(/const CACHE_VERSION = ['"][^'"]*['"]/, `const CACHE_VERSION = '${version}'`);
+    fs.writeFileSync(swPath, sw, 'utf8');
+  }
+  const indexPath = path.join(targetDir, 'index.html');
+  if (fs.existsSync(indexPath)) {
+    let html = fs.readFileSync(indexPath, 'utf8');
+    if (/<meta\s+name=["']minnote-version["']/i.test(html)) {
+      html = html.replace(/(<meta\s+name=["']minnote-version["']\s+content=["'])[^"']*(["'])/i, `$1${version}$2`);
+    }
+    fs.writeFileSync(indexPath, html, 'utf8');
+  }
+}
+
 function main() {
   const version = readVersion();
   fs.mkdirSync(OUT_ROOT, { recursive: true });
   copyDirClean(WHITEBOARD_DIR, STAGE_DIR);
   hardenPwaStage(STAGE_DIR);
+  stampVersionMetadata(STAGE_DIR, version);
 
   // Stamp build metadata JSON for PWA deployments
   const metaPath = path.join(STAGE_DIR, 'mobile-build.json');

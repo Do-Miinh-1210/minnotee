@@ -521,6 +521,13 @@
   // ---- Android Hardware Back Button handler ----
   let lastBackTs = 0;
   function handleHardwareBack() {
+    // 0a. Close open mobile update sheet first (even if opened from lock overlay)
+    const updSheet = document.getElementById('mn-mobile-upd-sheet');
+    if (updSheet && updSheet.classList.contains('is-open')) {
+      updSheet.classList.remove('is-open');
+      return;
+    }
+
     // 0. If license/trial lock screen is active, NEVER dismiss it — only allow double-back to exit app
     if (document.documentElement.classList.contains('mn-license-locked') ||
         (window.__minnoteMobileLicense && typeof window.__minnoteMobileLicense.isLocked === 'function' && window.__minnoteMobileLicense.isLocked())) {
@@ -638,7 +645,296 @@
     });
   }
 
-  // ---- Register PWA Service Worker (Web only, never WPF or Capacitor native) ----
+  // ---- Mobile In-App GitHub Release Updater & PWA Service Worker ----
+  const GITHUB_REPO = 'Do-Miinh-1210/minnotee';
+  const UPDATE_API_URL = 'https://api.github.com/repos/' + GITHUB_REPO + '/releases/latest';
+  const RELEASES_LATEST_URL = 'https://github.com/' + GITHUB_REPO + '/releases/latest';
+  const CHECK_THROTTLE_MS = 30 * 60 * 1000;
+  const LS_UPD_LAST_MS = 'mn_mob_upd_last_ms';
+  const LS_UPD_CACHE = 'mn_mob_upd_cache_v1';
+  let latestUpdateInfo = null;
+  let swRegistration = null;
+  let swWaitingAvailable = false;
+  let swReloadPending = false;
+
+  function normalizeVersion(v) {
+    return String(v || '').trim().replace(/^v/i, '');
+  }
+
+  function compareVersions(a, b) {
+    const pa = normalizeVersion(a).split('.').map(function (n) { return parseInt(n, 10) || 0; });
+    const pb = normalizeVersion(b).split('.').map(function (n) { return parseInt(n, 10) || 0; });
+    const len = Math.max(pa.length, pb.length, 4);
+    for (let i = 0; i < len; i++) {
+      const va = pa[i] || 0;
+      const vb = pb[i] || 0;
+      if (va > vb) return 1;
+      if (va < vb) return -1;
+    }
+    return 0;
+  }
+
+  function isTrustedReleaseUrl(rawUrl) {
+    try {
+      const u = new URL(String(rawUrl || ''));
+      if (u.protocol !== 'https:') return false;
+      if (u.hostname === 'github.com') {
+        return u.pathname.indexOf('/' + GITHUB_REPO + '/') === 0;
+      }
+      return u.hostname === 'objects.githubusercontent.com' ||
+             u.hostname === 'release-assets.githubusercontent.com';
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function getMetaAppVersion() {
+    const meta = document.querySelector('meta[name="minnote-version"]');
+    return meta && meta.content ? normalizeVersion(meta.content) : '0.1.0.13';
+  }
+
+  async function getInstalledVersion() {
+    if (isCapacitorNative()) {
+      try {
+        const appPlugin = getCapPlugin('App');
+        if (appPlugin && typeof appPlugin.getInfo === 'function') {
+          const info = await appPlugin.getInfo();
+          if (info && info.version) return normalizeVersion(info.version);
+        }
+      } catch (_) {}
+      return getMetaAppVersion();
+    }
+    try {
+      const resp = await fetch('./mobile-build.json?t=' + Date.now(), { cache: 'no-store' });
+      if (resp.ok) {
+        const data = await resp.json();
+        if (data && data.version) return normalizeVersion(data.version);
+      }
+    } catch (_) {}
+    return getMetaAppVersion();
+  }
+
+  function formatReleaseNotes(raw) {
+    const cleaned = String(raw || '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\*\*(.*?)\*\*/g, '$1')
+      .replace(/\*(.*?)\*/g, '$1')
+      .replace(/^#{1,6}\s*/gm, '')
+      .trim();
+    return cleaned || 'Bản cập nhật mới cải thiện độ ổn định và hiệu năng trên thiết bị di động.';
+  }
+
+  function ensureUpdatePill() {
+    let pill = document.getElementById('mn-mobile-upd-pill');
+    if (pill) return pill;
+    pill = document.createElement('button');
+    pill.id = 'mn-mobile-upd-pill';
+    pill.type = 'button';
+    pill.className = 'mn-mob-upd-pill';
+    pill.addEventListener('click', function () {
+      openUpdateModal(latestUpdateInfo);
+    });
+    (document.body || document.documentElement).appendChild(pill);
+    return pill;
+  }
+
+  function refreshUpdatePillUi() {
+    if (isDesktopWpf()) return;
+    if (!shouldEnableMobileUi() && !isCapacitorNative()) return;
+    const pill = document.getElementById('mn-mobile-upd-pill') || (latestUpdateInfo && latestUpdateInfo.hasUpdate ? ensureUpdatePill() : null);
+    if (!pill) return;
+    if (latestUpdateInfo && latestUpdateInfo.hasUpdate) {
+      pill.textContent = swWaitingAvailable && !isCapacitorNative()
+        ? 'Bản mới sẵn sàng • Chạm để tải lại'
+        : ('Cập nhật v' + latestUpdateInfo.remoteVersion);
+      pill.classList.add('is-visible');
+    } else {
+      pill.classList.remove('is-visible');
+    }
+    if (window.__minnoteMobileLicense && typeof window.__minnoteMobileLicense.setUpdateInfo === 'function') {
+      window.__minnoteMobileLicense.setUpdateInfo(latestUpdateInfo);
+    }
+  }
+
+  async function applyPwaUpdateNow() {
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter(function (k) { return k.indexOf('minnote-mobile-pwa-') === 0; }).map(function (k) { return caches.delete(k); }));
+      }
+      if (swRegistration) {
+        await swRegistration.update().catch(function () {});
+        if (swRegistration.waiting) {
+          swReloadPending = true;
+          swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+          return;
+        }
+      }
+    } catch (_) {}
+    window.location.reload();
+  }
+
+  function ensureUpdateModal() {
+    let sheet = document.getElementById('mn-mobile-upd-sheet');
+    if (sheet) return sheet;
+    sheet = document.createElement('div');
+    sheet.id = 'mn-mobile-upd-sheet';
+    sheet.className = 'mn-mob-upd-sheet';
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.innerHTML = [
+      '<div class="mn-mob-lock-card">',
+      '  <div class="mn-mob-sheet-head">',
+      '    <strong>Cập nhật MinNote mới</strong>',
+      '    <button type="button" class="mn-mob-btn-sm" id="mn-mob-upd-close">Đóng</button>',
+      '  </div>',
+      '  <div style="text-align:center;">',
+      '    <span class="mn-mob-upd-ver" id="mn-mob-upd-ver">v0.1.0.13</span>',
+      '  </div>',
+      '  <p class="mn-mob-lock-reason" id="mn-mob-upd-meta"></p>',
+      '  <div class="mn-mob-upd-notes" id="mn-mob-upd-notes"></div>',
+      '  <div class="mn-mob-lock-actions">',
+      '    <button type="button" class="mn-mob-btn-primary" id="mn-mob-upd-primary">Cập nhật ngay</button>',
+      '    <a class="mn-mob-btn-secondary" id="mn-mob-upd-link" href="' + RELEASES_LATEST_URL + '" target="_blank" rel="noopener">Mở trang GitHub Release</a>',
+      '  </div>',
+      '</div>'
+    ].join('');
+    (document.body || document.documentElement).appendChild(sheet);
+
+    sheet.addEventListener('click', function (e) {
+      if (e.target === sheet) sheet.classList.remove('is-open');
+    });
+    sheet.querySelector('#mn-mob-upd-close').addEventListener('click', function () {
+      sheet.classList.remove('is-open');
+    });
+    return sheet;
+  }
+
+  function openUpdateModal(info) {
+    const data = info || latestUpdateInfo;
+    if (!data) return;
+    const sheet = ensureUpdateModal();
+    const plat = getNativePlatform();
+    const verEl = sheet.querySelector('#mn-mob-upd-ver');
+    const metaEl = sheet.querySelector('#mn-mob-upd-meta');
+    const notesEl = sheet.querySelector('#mn-mob-upd-notes');
+    const primaryBtn = sheet.querySelector('#mn-mob-upd-primary');
+    const linkEl = sheet.querySelector('#mn-mob-upd-link');
+
+    verEl.textContent = 'v' + (data.currentVersion || '?') + ' → v' + (data.remoteVersion || '?');
+    const sizeText = data.apkSize > 0 ? (' • Kích thước APK: ' + (data.apkSize / (1024 * 1024)).toFixed(1) + ' MB') : '';
+    metaEl.textContent = (data.releaseTitle || ('MinNote v' + data.remoteVersion)) + sizeText;
+    notesEl.textContent = formatReleaseNotes(data.notes);
+
+    const safeHtmlUrl = isTrustedReleaseUrl(data.htmlUrl) ? data.htmlUrl : RELEASES_LATEST_URL;
+    const safeApkUrl = isTrustedReleaseUrl(data.apkUrl) ? data.apkUrl : '';
+    linkEl.href = safeHtmlUrl;
+
+    if (plat === 'android') {
+      primaryBtn.style.display = safeApkUrl ? 'inline-flex' : 'none';
+      primaryBtn.textContent = 'Tải & cài MinNote_Android.apk';
+      primaryBtn.onclick = function () {
+        if (!safeApkUrl) return;
+        notifyToast('Đang mở trình tải MinNote_Android.apk...');
+        const opened = window.open(safeApkUrl, '_blank', 'noopener');
+        if (!opened) {
+          const a = document.createElement('a');
+          a.href = safeApkUrl;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          document.body && document.body.appendChild(a);
+          a.click();
+          setTimeout(function () { try { a.remove(); } catch (_) {} }, 1000);
+        }
+      };
+    } else if (plat === 'ios') {
+      primaryBtn.style.display = 'none';
+    } else {
+      primaryBtn.style.display = 'inline-flex';
+      primaryBtn.textContent = 'Cập nhật ngay';
+      primaryBtn.onclick = function () {
+        primaryBtn.disabled = true;
+        primaryBtn.textContent = 'Đang làm mới...';
+        applyPwaUpdateNow();
+      };
+    }
+
+    sheet.classList.add('is-open');
+  }
+
+  async function checkForUpdate(forceManual) {
+    if (isDesktopWpf()) return null;
+    if (!shouldEnableMobileUi() && !isCapacitorNative()) return null;
+
+    const currentVersion = await getInstalledVersion();
+    const now = Date.now();
+    if (!forceManual) {
+      try {
+        const lastMs = Number(localStorage.getItem(LS_UPD_LAST_MS) || '0');
+        const cachedRaw = localStorage.getItem(LS_UPD_CACHE);
+        if (lastMs > 0 && now - lastMs < CHECK_THROTTLE_MS && cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (cached && cached.remoteVersion) {
+            cached.currentVersion = currentVersion;
+            cached.hasUpdate = compareVersions(cached.remoteVersion, currentVersion) > 0 || (swWaitingAvailable && !isCapacitorNative());
+            latestUpdateInfo = cached;
+            refreshUpdatePillUi();
+            return latestUpdateInfo;
+          }
+        }
+      } catch (_) {}
+    }
+
+    const controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = controller ? setTimeout(function () { controller.abort(); }, 8000) : 0;
+    try {
+      const resp = await fetch(UPDATE_API_URL, {
+        headers: { 'Accept': 'application/vnd.github+json' },
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      });
+      if (timer) clearTimeout(timer);
+      if (!resp.ok) {
+        if (forceManual) notifyToast('Không kiểm tra được cập nhật lúc này (HTTP ' + resp.status + ').');
+        return latestUpdateInfo;
+      }
+      const rel = await resp.json();
+      const remoteVersion = normalizeVersion(rel && rel.tag_name);
+      if (!remoteVersion) return latestUpdateInfo;
+
+      const assets = Array.isArray(rel && rel.assets) ? rel.assets : [];
+      const apkAsset = assets.find(function (a) { return a && a.name === 'MinNote_Android.apk'; }) || null;
+      const info = {
+        currentVersion: currentVersion,
+        remoteVersion: remoteVersion,
+        releaseTitle: String((rel && rel.name) || ('MinNote v' + remoteVersion)),
+        notes: String((rel && rel.body) || ''),
+        htmlUrl: isTrustedReleaseUrl(rel && rel.html_url) ? rel.html_url : RELEASES_LATEST_URL,
+        apkUrl: apkAsset && isTrustedReleaseUrl(apkAsset.browser_download_url) ? apkAsset.browser_download_url : '',
+        apkSize: apkAsset && Number.isFinite(Number(apkAsset.size)) ? Number(apkAsset.size) : 0,
+        hasUpdate: compareVersions(remoteVersion, currentVersion) > 0 || (swWaitingAvailable && !isCapacitorNative()),
+        checkedAtMs: now
+      };
+      latestUpdateInfo = info;
+      try {
+        localStorage.setItem(LS_UPD_LAST_MS, String(now));
+        localStorage.setItem(LS_UPD_CACHE, JSON.stringify(info));
+      } catch (_) {}
+
+      refreshUpdatePillUi();
+      if (forceManual && !info.hasUpdate) {
+        notifyToast('MinNote đang ở phiên bản mới nhất (v' + currentVersion + ')!');
+      }
+      return info;
+    } catch (err) {
+      if (timer) clearTimeout(timer);
+      if (forceManual) {
+        notifyToast('Không thể kết nối GitHub để kiểm tra cập nhật.');
+      }
+      return latestUpdateInfo;
+    }
+  }
+
   function registerPwaServiceWorker() {
     if (isDesktopWpf() || isCapacitorNative()) return;
     if (!('serviceWorker' in navigator)) return;
@@ -646,9 +942,81 @@
     const host = window.location.hostname;
     const isSecure = proto === 'https:' || host === 'localhost' || host === '127.0.0.1';
     if (!isSecure) return;
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw-mobile.js').catch(function () {});
+
+    navigator.serviceWorker.addEventListener('controllerchange', function () {
+      if (swReloadPending) {
+        swReloadPending = false;
+        window.location.reload();
+      }
     });
+
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('./sw-mobile.js').then(function (reg) {
+        swRegistration = reg;
+        const markWaiting = function () {
+          if (!reg.waiting || !navigator.serviceWorker.controller) return;
+          swWaitingAvailable = true;
+          if (!latestUpdateInfo) {
+            latestUpdateInfo = {
+              currentVersion: getMetaAppVersion(),
+              remoteVersion: getMetaAppVersion(),
+              releaseTitle: 'Bản cập nhật Web/PWA mới đã sẵn sàng',
+              notes: 'Bấm "Cập nhật ngay" để tải lại giao diện mới nhất.',
+              htmlUrl: RELEASES_LATEST_URL,
+              apkUrl: '',
+              apkSize: 0,
+              hasUpdate: true
+            };
+          } else {
+            latestUpdateInfo.hasUpdate = true;
+          }
+          refreshUpdatePillUi();
+        };
+
+        if (reg.waiting) markWaiting();
+        reg.addEventListener('updatefound', function () {
+          const nw = reg.installing;
+          if (!nw) return;
+          nw.addEventListener('statechange', function () {
+            if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+              markWaiting();
+            }
+          });
+        });
+
+        reg.update().catch(function () {});
+        setInterval(function () { reg.update().catch(function () {}); }, CHECK_THROTTLE_MS);
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'visible') reg.update().catch(function () {});
+        });
+      }).catch(function () {});
+    });
+  }
+
+  function setupMobileAutoUpdater() {
+    if (isDesktopWpf()) return;
+    window.__minnoteMobileUpdater = {
+      checkForUpdate: checkForUpdate,
+      openModal: openUpdateModal,
+      getLatestInfo: function () { return latestUpdateInfo; },
+      getInstalledVersion: getInstalledVersion
+    };
+    window.addEventListener('load', function () {
+      setTimeout(function () { checkForUpdate(false); }, 4000);
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible') checkForUpdate(false);
+    });
+    if (isCapacitorNative()) {
+      const appPlugin = getCapPlugin('App');
+      if (appPlugin && typeof appPlugin.addListener === 'function') {
+        try {
+          appPlugin.addListener('appStateChange', function (st) {
+            if (st && st.isActive) checkForUpdate(false);
+          });
+        } catch (_) {}
+      }
+    }
   }
 
   // Expose public API immediately (before index-CTbULhps.js boots qpe())
@@ -699,5 +1067,6 @@
   // Periodically guard floating calculator/panel bounds when opened on phone
   setInterval(clampFloatingPanels, 1200);
   registerPwaServiceWorker();
+  setupMobileAutoUpdater();
 })();
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */

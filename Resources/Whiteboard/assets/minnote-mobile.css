@@ -491,11 +491,7 @@ html.dark .mn-mobile-toast {
 /* ============================================================================
    7. MOBILE LICENSE / TRIAL STATUS PILL & HARD LOCK OVERLAY
    ============================================================================ */
-html.mn-license-locked #root,
-html.mn-license-locked .calc,
-html.mn-license-locked .calc-screen,
-html.mn-license-locked #mea-mindmap-container,
-html.mn-license-locked #mn-calc-window {
+html.mn-license-locked body > *:not(#mn-mobile-lock-overlay):not(#mn-mobile-upd-sheet) {
   visibility: hidden !important;
   pointer-events: none !important;
   user-select: none !important;
@@ -548,6 +544,9 @@ html.dark .mn-mob-lic-pill.is-paid {
   -webkit-backdrop-filter: blur(12px);
   box-sizing: border-box;
   font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+.mn-mob-lock-overlay {
+  z-index: 2147483647 !important;
 }
 .mn-mob-lic-sheet {
   background: rgba(15, 23, 42, 0.72);
@@ -704,5 +703,91 @@ html.dark .mn-mob-lic-pill.is-paid {
   background: #273147;
   color: #e2e8f0;
   border-color: #3b4863;
+}
+
+/* ============================================================================
+   8. MOBILE IN-APP UPDATE PILL, UPDATE MODAL & LOCK BANNER
+   ============================================================================ */
+.mn-mob-upd-pill {
+  position: fixed;
+  right: calc(10px + env(safe-area-inset-right, 0px));
+  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+  z-index: 9510;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  border-radius: 999px;
+  background: rgba(236, 253, 245, 0.96);
+  color: #047857;
+  font: 600 11.5px/1 "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.mn-mob-upd-pill.is-visible {
+  display: inline-flex;
+}
+html.dark .mn-mob-upd-pill {
+  background: rgba(6, 78, 59, 0.94);
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.45);
+}
+.mn-mob-upd-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483647;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top, 0px)) 16px calc(16px + env(safe-area-inset-bottom, 0px));
+  background: rgba(15, 23, 42, 0.78);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-sizing: border-box;
+  font-family: "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+}
+.mn-mob-upd-sheet.is-open {
+  display: flex !important;
+}
+.mn-mob-upd-ver {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 auto 10px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(37, 99, 235, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 600;
+}
+.mn-mob-upd-notes {
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #121622;
+  border: 1px solid #2b3449;
+  color: #cbd5e1;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+.mn-mob-lock-upd-btn {
+  display: none;
+  width: 100%;
+  margin-top: 10px;
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+}
+.mn-mob-lock-upd-btn.is-visible {
+  display: inline-flex;
 }
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */
