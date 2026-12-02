@@ -205,7 +205,7 @@ window.__minnoteCaptureLcdToBoard = async function(source) {
     const dispW = Math.min(340, Math.max(250, rendered.w));
     const dispH = Math.round(rendered.h * dispW / rendered.w);
 
-    const board = window.__noteRendererEditor || window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current) || (typeof window.getBoard === 'function' ? window.getBoard() : null);
+    const board = window.__minnoteBoard || window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current) || (typeof window.getBoard === 'function' ? window.getBoard() : null);
     if (board && typeof board.insertImage === 'function') {
       await board.insertImage(rendered.dataUrl, { w: dispW, h: dispH });
       if (typeof window.showToast === 'function') window.showToast('Đã chụp màn hình máy tính vào bảng!');
@@ -219,9 +219,9 @@ window.initCasioEngine = function(customReact, customJSX) {
 
     if (window.CasioCalc) return;
 
-    const O = customReact || window.__NR_React || window.React;
+    const O = customReact || window.__MN_React || window.React;
 
-    const u = customJSX || window.__NR_JSX || window.JSX;
+    const u = customJSX || window.__MN_JSX || window.JSX;
 
     if (!O || !u) return;
 
@@ -262,7 +262,7 @@ window.initCasioEngine = function(customReact, customJSX) {
         }
     };
     it = () => {
-        const host = (window.__NR_i18n ? window.__NR_i18n() : {}) || {};
+        const host = (window.__MN_i18n ? window.__MN_i18n() : {}) || {};
         return {
             ...defaultCalcI18n,
             ...host,

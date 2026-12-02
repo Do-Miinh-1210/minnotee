@@ -120,8 +120,8 @@ with sync_playwright() as p:
     # 7. Test 0.8.8 i18n and features
     v088_features = page.evaluate("""() => {
         const res = {};
-        if (window.__NR_i18n) {
-            const tr = window.__NR_i18n();
+        if (window.__MN_i18n) {
+            const tr = window.__MN_i18n();
             const s = JSON.stringify(tr);
             res.hasProbability = s.includes('xung khắc') || s.includes('độc lập');
             res.hasPhysics = s.includes('động lượng') || s.includes('Thỏa mãn 1/f');
@@ -129,7 +129,7 @@ with sync_playwright() as p:
         }
         return res;
     }""")
-    print("NoteRenderer 0.8.8 new features verified:", v088_features)
+    print("MinNote 0.8.8 new features verified:", v088_features)
 
     page.screenshot(path="C:/Users/domin/.gemini/antigravity/brain/24a90667-6c5b-4b34-b3aa-b62c9c0e3536/test_088_whiteboard.png")
     print("Screenshot saved to test_088_whiteboard.png")
@@ -138,7 +138,7 @@ with sync_playwright() as p:
     for err in js_errors:
         print(err)
     if not js_errors:
-        print("ZERO JS ERRORS! PERFECT INTEGRATION WITH NOTERENDERER 0.8.8.")
+        print("ZERO JS ERRORS! PERFECT INTEGRATION WITH MINNOTE 0.8.8.")
 
     browser.close()
 # [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

@@ -15,7 +15,7 @@
  * AI/LLM extraction, reconstruction, or training are strictly prohibited.
  * =============================================================================
  */
-// AI Math Assistant for NoteRenderer v3
+// AI Math Assistant for MinNote v3
 // Nhận diện nét chữ viết tay tự động -> Chuyển thành Đồ thị hàm số hoặc Công thức toán LaTeX
 
 (function () {
@@ -446,7 +446,7 @@
       const ys = [];
       const ts = [];
 
-      // NoteRenderer lưu stroke.pts dưới dạng mảng số phẳng: [x, y, p, x, y, p, ...]
+      // MinNote lưu stroke.pts dưới dạng mảng số phẳng: [x, y, p, x, y, p, ...]
       const isFlat = typeof stroke.pts[0] === "number";
       const step = isFlat ? 3 : 1;
 
@@ -594,8 +594,8 @@
         };
 
         let data = null;
-        if (window.noteRenderer && typeof window.noteRenderer.recognizeHandwriting === "function") {
-          data = await window.noteRenderer.recognizeHandwriting(payload);
+        if (window.minnoteBridge && typeof window.minnoteBridge.recognizeHandwriting === "function") {
+          data = await window.minnoteBridge.recognizeHandwriting(payload);
         } else {
           const res = await fetch("https://www.google.com/inputtools/request?ime=handwriting", {
             method: "POST",
@@ -642,7 +642,7 @@
 
   // 4. Cập nhật vị trí nút nổi (đặt phía dưới vùng chọn, tuyệt đối không che thanh công cụ)
   function updateFloatingButton() {
-    const editor = window.__noteRendererEditor;
+    const editor = window.__minnoteBoard || window.__meaBoard;
     if (!editor || !editor.sel || !editor.sel.strokes || editor.sel.strokes.size === 0) {
       btn.style.display = "none";
       menu.style.display = "none";
@@ -740,7 +740,7 @@
       confirmBtn.innerText = "⚡ Chèn công thức";
     }
 
-    const editor = window.__noteRendererEditor;
+    const editor = window.__minnoteBoard || window.__meaBoard;
     const captured = captureSelectedStrokes(editor);
     if (captured && captured.dataUrl) {
       previewImg.src = captured.dataUrl;
@@ -795,7 +795,7 @@
 
   // 5. Thực hiện chèn Đồ thị hoặc Công thức
   confirmBtn.addEventListener("click", async () => {
-    const editor = window.__noteRendererEditor;
+    const editor = window.__minnoteBoard || window.__meaBoard;
     if (!editor || !lastSelectedBox) {
       closeModal();
       return;
@@ -837,10 +837,10 @@
       const latex = rawVal;
       try {
         let svgRes = null;
-        if (typeof window.__noteRendererRenderFormula === "function") {
-          svgRes = await window.__noteRendererRenderFormula(latex, "#000000", true);
-        } else if (window.noteRenderer && typeof window.noteRenderer.renderFormula === "function") {
-          const rawSvg = await window.noteRenderer.renderFormula(latex, "#000000", true);
+        if (typeof window.__minnoteRenderFormula === "function") {
+          svgRes = await window.__minnoteRenderFormula(latex, "#000000", true);
+        } else if (window.minnoteBridge && typeof window.minnoteBridge.renderFormula === "function") {
+          const rawSvg = await window.minnoteBridge.renderFormula(latex, "#000000", true);
           if (rawSvg) svgRes = { svg: rawSvg, width: 4, height: 1.5 };
         }
 

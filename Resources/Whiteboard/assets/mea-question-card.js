@@ -172,7 +172,7 @@
   }
 
 
-  // Lấy tham chiếu Board từ NoteRenderer Core
+  // Lấy tham chiếu Board từ MinNote Core
   function getBoard() {
     return window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current);
   }
@@ -1850,7 +1850,7 @@
     window.addEventListener('resize', scheduleUpdateAllCards, { passive: true });
     document.addEventListener('pointerup', scheduleUpdateAllCards, { passive: true });
 
-    // Hook các hàm cốt lõi của NoteRenderer để cập nhật tức thì 0ms
+    // Hook các hàm cốt lõi của MinNote để cập nhật tức thì 0ms
     const hookMethods = ['setTool', 'setZoom', 'goToPage', 'addPage', 'layout'];
     hookMethods.forEach(method => {
       if (typeof board[method] === 'function') {

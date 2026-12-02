@@ -41,7 +41,7 @@
 
 body.mindmap-split #root {
 
-  /* Giu nguyen 100% kick thuoc NoteRenderer de khong bao gio bi lech trang hoac co giat canvas */
+  /* Giu nguyen 100% kich thuoc bang viet MinNote de khong bao gio bi lech trang hoac co giat canvas */
 
   width: 100% !important;
 

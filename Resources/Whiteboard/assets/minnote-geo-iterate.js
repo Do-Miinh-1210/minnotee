@@ -35,7 +35,7 @@
 
   const getBoard = () =>
     root.__minnoteBoard ||
-    root.__noteRendererEditor ||
+    root.__meaBoard ||
     (root.__meaBoardRef && root.__meaBoardRef.current) ||
     null;
 

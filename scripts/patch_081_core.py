@@ -44,7 +44,7 @@ print("3. Casio state hooks added")
 
 # 4. Expose editor, ref, and Casio on window
 p4_old = 'u.tool&&j.setTool(u.tool),u.zoom&&j.setZoom(u.zoom),i.current=j,e.ready(),()=>j.dispose()}'
-p4_new = 'u.tool&&j.setTool(u.tool),u.zoom&&j.setZoom(u.zoom),i.current=j,window.__meaBoardRef=i,window.__meaBoard=j,window.__noteRendererEditor=j,window.getBoard=()=>j,window.toggleCasioCalculator=()=>__toggleCasio(!__casioOpen),window.openCasioCalculator=()=>__toggleCasio(!0),window.closeCasioCalculator=()=>__toggleCasio(!1),window.__NR_React=B,window.__NR_JSX=h,window.__NR_ReactDOM=RH,window.__NR_i18n=Qe,e.ready(),()=>j.dispose()}'
+p4_new = 'u.tool&&j.setTool(u.tool),u.zoom&&j.setZoom(u.zoom),i.current=j,window.__meaBoardRef=i,window.__meaBoard=j,window.__minnoteBoard=j,window.getBoard=()=>j,window.toggleCasioCalculator=()=>__toggleCasio(!__casioOpen),window.openCasioCalculator=()=>__toggleCasio(!0),window.closeCasioCalculator=()=>__toggleCasio(!1),window.__MN_React=B,window.__MN_JSX=h,window.__MN_ReactDOM=RH,window.__MN_i18n=Qe,e.ready(),()=>j.dispose()}'
 assert p4_old in text, "p4_old not found"
 text = text.replace(p4_old, p4_new, 1)
 print("4. window.__meaBoard and Casio exposed")

@@ -15,7 +15,7 @@
 ; =============================================================================
 ; Inno Setup Script — MinNote Digital Whiteboard (.NET 10 WPF + Whiteboard Canvas)
 #define MyAppName "MinNote"
-#define MyAppVersion "0.1.0.11"
+#define MyAppVersion "0.1.0.12"
 #define MyAppPublisher "Do Minh Math"
 #define MyAppURL "https://github.com/Do-Miinh-1210/minnotee"
 #define MyAppExeName "MinNote.exe"
@@ -188,7 +188,6 @@ begin
     EnsureMinNoteClosed();
     // Chỉ gỡ các AppId cũ khác mã định danh; cùng AppId {#MyAppId} được Inno Setup nâng cấp ghi đè trực tiếp an toàn không race condition
     UnInstallOldVersion('MinNote');
-    UnInstallOldVersion('NoteRenderer');
   end;
 end;
 // [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

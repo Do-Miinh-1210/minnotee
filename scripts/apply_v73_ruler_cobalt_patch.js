@@ -16,7 +16,7 @@
  * =============================================================================
  */
 // Upgrade physical on-canvas rulers, protractors, set-squares, circle/parabola rulers, and compass
-// from legacy NoteRenderer burgundy handles (#650f12) to MinNote Signature Frosted Cobalt Glass.
+// from legacy burgundy handles (#650f12) to MinNote Signature Frosted Cobalt Glass.
 const fs = require('fs');
 const path = require('path');
 

@@ -1364,9 +1364,9 @@
 
   async function captureFigurePngDataUrl(tikzCode) {
     // 1. Prefer high-DPI pdflatex compiled PNG if native renderer is available
-    if (tikzCode && window.noteRenderer && typeof window.noteRenderer.renderTikz === 'function') {
+    if (tikzCode && window.minnoteBridge && typeof window.minnoteBridge.renderTikz === 'function') {
       try {
-        const res = await window.noteRenderer.renderTikz(tikzCode);
+        const res = await window.minnoteBridge.renderTikz(tikzCode);
         if (res && res.src) return res.src;
       } catch (_) {}
     }
@@ -1580,10 +1580,10 @@
         if (figBackdrop) figBackdrop.classList.remove('open');
         return;
       }
-      if (full.tikzCode && window.noteRenderer && typeof window.noteRenderer.traceTikz === 'function' && typeof b.insertFigure === 'function') {
+      if (full.tikzCode && window.minnoteBridge && typeof window.minnoteBridge.traceTikz === 'function' && typeof b.insertFigure === 'function') {
         try {
           toast('⏳ Đang dựng lại hình học động từ mã TikZ...');
-          const traced = await window.noteRenderer.traceTikz(full.tikzCode);
+          const traced = await window.minnoteBridge.traceTikz(full.tikzCode);
           if (traced) {
             b.insertFigure(traced);
             toast('✓ Đã dựng hình học động từ TikZ #' + fig.id + '!');
@@ -1599,9 +1599,9 @@
     // Image insert path (either existing pngDataUrl or live compile via renderTikz)
     let src = full.pngDataUrl || '';
     let w = 360, h = 280;
-    if (!src && full.tikzCode && window.noteRenderer && typeof window.noteRenderer.renderTikz === 'function') {
+    if (!src && full.tikzCode && window.minnoteBridge && typeof window.minnoteBridge.renderTikz === 'function') {
       try {
-        const rendered = await window.noteRenderer.renderTikz(full.tikzCode);
+        const rendered = await window.minnoteBridge.renderTikz(full.tikzCode);
         if (rendered && rendered.src) {
           src = rendered.src;
           if (rendered.w && rendered.h) {

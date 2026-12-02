@@ -73,7 +73,7 @@
       const targetW = Math.max(100, Math.min(pw - 60, Math.round(w)));
       const targetH = Math.max(60, Math.round(h));
 
-      // 1. Native NoteRenderer Item insertion (auto-centers in viewport, commits, and selects)
+      // 1. Native MinNote Item insertion (auto-centers in viewport, commits, and selects)
       if (typeof board.insertItem === 'function') {
         const id = 'nb_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
         board.insertItem({
@@ -90,7 +90,7 @@
         return true;
       }
 
-      // 2. Native NoteRenderer Image insertion
+      // 2. Native MinNote Image insertion
       if (typeof board.insertImage === 'function') {
         await board.insertImage(dataUri, { w: targetW, h: targetH });
         if (typeof board.redraw === 'function') board.redraw();

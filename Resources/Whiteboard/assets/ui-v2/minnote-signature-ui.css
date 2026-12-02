@@ -2975,7 +2975,7 @@ html[data-ui="v2"] .dropdown-menu.mn-main-menu .zoom-input button.zoom-apply {
 
 /* ============================================================================
    11. SETTINGS STUDIO MODAL (.dialog.settings) — LEFT-SIDEBAR NAVIGATION APP!
-   Completely replaces old 3-column NoteRenderer settings wall!
+   Completely replaces old 3-column legacy settings wall!
    ============================================================================ */
 html[data-ui="v2"] .dialog.settings.mn-set-studio {
   width: min(860px, calc(100vw - 28px)) !important;

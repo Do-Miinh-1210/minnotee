@@ -1051,6 +1051,10 @@ namespace MinNote
                     };
                 }
 
+                string appVersionLit = JsonSerializer.Serialize($"v{GitHubUpdateService.Instance.CurrentVersion}");
+                await WvWhiteboard.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
+                    $"window.__minnoteAppVersion = {appVersionLit};");
+
                 Log("Navigating to https://minnote.app/index.html");
                 WvWhiteboard.CoreWebView2.Navigate("https://minnote.app/index.html");
                 _isInitialized = true;

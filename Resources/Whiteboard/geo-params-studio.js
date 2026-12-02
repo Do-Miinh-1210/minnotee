@@ -57,7 +57,7 @@
   };
 
   function getEditor() {
-    return window.__noteRendererEditor || null;
+    return window.__minnoteBoard || window.__meaBoard || null;
   }
 
   function getKernel() {

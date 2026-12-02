@@ -28,7 +28,7 @@ assert p1_old in text, "p1_old not found"
 text = text.replace(p1_old, p1_new, 1)
 print("1. webPanel enabled in Hpe()")
 
-# 2. Add iframe fallback for webview in NoteRenderer 0.8.8
+# 2. Add iframe fallback for webview in MinNote 0.8.8
 p2_old = 'D.createElement("webview",{ref:r,src:e,partition:"persist:webpanel",allowpopups:"true",className:t?void 0:"off"})'
 p2_new = 'D.createElement((window.chrome&&window.chrome.webview)?"iframe":"webview",{ref:r,src:e,partition:"persist:webpanel",allowpopups:"true",className:t?void 0:"off",style:{width:"100%",height:"100%",border:"none"}})'
 assert p2_old in text, "p2_old not found"
@@ -44,7 +44,7 @@ print("3. Casio state hooks added")
 
 # 4. Expose editor, ref, and Casio on window
 p4_old = 'u.tool&&A.setTool(u.tool),u.zoom&&A.setZoom(u.zoom),s.current=A,e.ready(),()=>A.dispose()}'
-p4_new = 'u.tool&&A.setTool(u.tool),u.zoom&&A.setZoom(u.zoom),s.current=A,window.__meaBoardRef=s,window.__meaBoard=A,window.__noteRendererEditor=A,window.getBoard=()=>A,window.toggleCasioCalculator=()=>__toggleCasio(!__casioOpen),window.openCasioCalculator=()=>__toggleCasio(!0),window.closeCasioCalculator=()=>__toggleCasio(!1),window.__NR_React=D,window.__NR_JSX=h,window.__NR_ReactDOM=TW,window.__NR_i18n=tt,e.ready(),()=>A.dispose()}'
+p4_new = 'u.tool&&A.setTool(u.tool),u.zoom&&A.setZoom(u.zoom),s.current=A,window.__meaBoardRef=s,window.__meaBoard=A,window.__minnoteBoard=A,window.getBoard=()=>A,window.toggleCasioCalculator=()=>__toggleCasio(!__casioOpen),window.openCasioCalculator=()=>__toggleCasio(!0),window.closeCasioCalculator=()=>__toggleCasio(!1),window.__MN_React=D,window.__MN_JSX=h,window.__MN_ReactDOM=TW,window.__MN_i18n=tt,e.ready(),()=>A.dispose()}'
 assert p4_old in text, "p4_old not found"
 text = text.replace(p4_old, p4_new, 1)
 print("4. window.__meaBoard and Casio exposed")
@@ -94,5 +94,5 @@ print("9. Casio Dee & Bee JSX components added")
 with open(target_file, 'w', encoding='utf-8') as f:
     f.write(text)
 
-print("SUCCESS: index-CTbULhps.js patched with NoteRenderer v0.8.8 core + Casio + __meaBoard!")
+print("SUCCESS: index-CTbULhps.js patched with MinNote v0.8.8 core + Casio + __meaBoard!")
 # [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

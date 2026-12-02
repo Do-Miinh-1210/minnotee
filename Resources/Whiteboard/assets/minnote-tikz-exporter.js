@@ -6091,7 +6091,7 @@
     el.querySelector('#mn-tikz-compile').addEventListener('click', async () => {
       const txt = codeArea.value.trim();
       if (!txt) return;
-      if (!window.noteRenderer || typeof window.noteRenderer.renderTikz !== 'function') {
+      if (!window.minnoteBridge || typeof window.minnoteBridge.renderTikz !== 'function') {
         stageEl.className = 'mn-tikz-preview-stage empty';
         stageEl.innerHTML = '<div style="max-width:300px;line-height:1.55;">Trình biên dịch TeX/TikZ trực tiếp chỉ khả dụng trên ứng dụng MinNote Windows có cài TeX Live / MiKTeX.</div>';
         return;
@@ -6102,7 +6102,7 @@
       stageEl.className = 'mn-tikz-preview-stage empty';
       stageEl.innerHTML = '<div>Đang biên dịch bằng pdflatex...</div>';
       try {
-        const res = await window.noteRenderer.renderTikz(txt);
+        const res = await window.minnoteBridge.renderTikz(txt);
         if (res && res.src) {
           lastRenderedPng = res.src;
           stageEl.className = 'mn-tikz-preview-stage';

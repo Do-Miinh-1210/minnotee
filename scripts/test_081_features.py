@@ -52,8 +52,8 @@ with sync_playwright() as p:
     i18n_test = page.evaluate("""() => {
         const board = window.__meaBoard;
         const res = {};
-        if (window.__NR_i18n) {
-            const tr = window.__NR_i18n();
+        if (window.__MN_i18n) {
+            const tr = window.__MN_i18n();
             res.hasPyramidTriangle = JSON.stringify(tr).includes('SA ⊥ đáy');
             res.hasFillClosed = JSON.stringify(tr).includes('Tô miền kín');
             res.hasWebPanel = JSON.stringify(tr).includes('Trang web nổi');

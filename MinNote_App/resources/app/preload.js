@@ -25,8 +25,8 @@ try {
     }
   }, true);`);
 
-  // Expose noteRenderer bridge for native TikZ, Typst, Formula and Whiteboard Pro features
-  contextBridge.exposeInMainWorld('noteRenderer', {
+  // Expose minnoteBridge for native TikZ, Typst, Formula and Whiteboard Pro features
+  contextBridge.exposeInMainWorld('minnoteBridge', {
     ready: () => ipcRenderer.send('renderer-ready'),
     licenseStatus: () => ipcRenderer.invoke('license-status').catch(() => ({ status: 'active', daysLeft: 9999, plan: 'ultra', owner: 'admin_matrixexamAI' })),
     activateLicense: (k) => ipcRenderer.invoke('license-activate', k).catch(() => ({ ok: true })),

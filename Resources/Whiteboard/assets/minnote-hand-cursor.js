@@ -246,7 +246,7 @@
 
   function getCurrentCursorScale() {
     try {
-      const b = window.__minnoteBoard || window.__noteRendererEditor || (window.__meaBoardRef && window.__meaBoardRef.current);
+      const b = window.__minnoteBoard || window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current);
       if (b && Number.isFinite(b.cursorScale) && b.cursorScale > 0) return b.cursorScale;
       const prefs = JSON.parse(localStorage.getItem('prefs') || '{}');
       if (prefs && Number.isFinite(prefs.cursorScale)) return prefs.cursorScale;
@@ -403,7 +403,7 @@
     lastStickTip = null; // bắt đầu / tắt dựng lại: người que không đứng lại ở chỗ của lần trước
     stickIdleSince = null;
     updateToolbarButtons();
-    const b = window.__minnoteBoard || window.__noteRendererEditor || (window.__meaBoardRef && window.__meaBoardRef.current);
+    const b = window.__minnoteBoard || window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current);
     if (b && typeof b.redraw === 'function') b.redraw();
     return replayEnabled;
   }
@@ -610,7 +610,7 @@
       P.onImageReady(() => {
         refreshBoardCursorVar();
         // Vẽ lại để hình mẫu hiện ngay khi đang rê bút cảm ứng (paintTip bỏ qua lúc ảnh chưa nạp xong).
-        const b = window.__minnoteBoard || window.__noteRendererEditor || (window.__meaBoardRef && window.__meaBoardRef.current);
+        const b = window.__minnoteBoard || window.__meaBoard || (window.__meaBoardRef && window.__meaBoardRef.current);
         if (b && typeof b.redraw === 'function') { try { b.redraw(); } catch (_) {} }
       });
       if (isPresetKind(currentKind())) P.ensureImage(currentKind());

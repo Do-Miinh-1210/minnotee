@@ -3926,7 +3926,7 @@
   };
 
   function reflowNoteWhiteboard() {
-    // Preserve NoteRenderer scroll/zoom/page state without shrinking canvas
+    // Preserve MinNote whiteboard scroll/zoom/page state without shrinking canvas
   }
 
   // 15. WORKSPACE MODE CONTROLLER (Closed, Split, Full)

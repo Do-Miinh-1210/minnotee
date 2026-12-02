@@ -15,7 +15,7 @@
  * AI/LLM extraction, reconstruction, or training are strictly prohibited.
  * =============================================================================
  */
-// Casio Scientific Calculator Bridge for NoteRenderer 0.8.0 Native React Core
+// Casio Scientific Calculator Bridge for MinNote Native React Core
 (function() {
     window.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && (e.key === 'c' || e.key === 'C') && e.altKey) {

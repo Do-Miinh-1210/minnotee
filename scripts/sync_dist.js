@@ -53,8 +53,15 @@ try {
   const nm = path.join(extracted, 'node_modules');
   const nmBefore = fs.existsSync(nm) ? countFiles(nm) : 0;
 
-  console.log('[MinNote] Overlaying Resources/Whiteboard -> dist/ ...');
-  copyRecursive(src, path.join(extracted, 'dist'));
+  console.log('[MinNote] Syncing Resources/Whiteboard -> dist/ (clean replace)...');
+  const distDir = path.join(extracted, 'dist');
+  fs.rmSync(distDir, { recursive: true, force: true });
+  copyRecursive(src, distDir);
+
+  const preloadSrc = path.join(root, 'MinNote_App', 'resources', 'app', 'preload.js');
+  if (fs.existsSync(preloadSrc)) {
+    fs.copyFileSync(preloadSrc, path.join(extracted, 'preload.js'));
+  }
 
   console.log('[MinNote] Packing app.asar...');
   execSync(`npx --yes @electron/asar pack "${extracted}" "${packed}"`, { stdio: 'inherit' });

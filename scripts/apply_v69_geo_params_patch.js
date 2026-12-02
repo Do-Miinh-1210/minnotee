@@ -46,7 +46,7 @@ const eyOld = `function EY(e,t){switch(e.t){case"path":{const n=e.pts.map(t);ret
 const eyNew = `${MARKER}
 function _mnGeoCm(g){
   if(g&&typeof g.cmPx==="number"&&g.cmPx>1)return g.cmPx;
-  const ed=typeof window!=="undefined"&&window.__noteRendererEditor;
+  const ed=typeof window!=="undefined"&&window.__minnoteBoard;
   if(ed&&typeof ed.cm==="function"){const c=ed.cm();if(Number.isFinite(c)&&c>1)return c;}
   return 150/2.54;
 }

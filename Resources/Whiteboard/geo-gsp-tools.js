@@ -48,7 +48,7 @@
     return !!(ed && ed.tool && ed.tool.k === "select");
   }
 
-  const getEditor = () => window.__noteRendererEditor || null;
+  const getEditor = () => window.__minnoteBoard || window.__meaBoard || null;
   const getKernel = () => window.__mnGeoKernel || null;
 
   function pageIdxNow() {
