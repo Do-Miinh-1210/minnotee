@@ -35,7 +35,7 @@ namespace MinNote.Services
     public enum LiveStreamState { Connecting, Live, Reconnecting, Stopped, Failed }
 
     /// <summary>
-    /// Một buổi phát trực tiếp: nhận khung của cửa sổ "MinNote — Live" (PushFrame), co về 720p/1080p có viền cùng màu trang,
+    /// Một buổi phát trực tiếp: nhận khung của cửa sổ "MinNote — Live" (PushFrame), co về 720p/1080p có viền cùng màu trang (LiveFrameScaler, nhiều lõi),
     /// mã hoá H.264 + AAC (micro hoặc im lặng — Facebook cần có tiếng) theo đồng hồ riêng 30 hình/giây rồi đẩy RTMPS.
     /// Khung đóng băng / không đổi ⇒ vẫn phát lại khung cuối. Rớt mạng sau khi đã lên sóng ⇒ tự nối lại.
     /// </summary>
@@ -48,36 +48,7 @@ namespace MinNote.Services
         private const int MaxReconnects = 6;
         private const int MaxAudioBurstMs = 2000;
         private const int MicRetryMs = 10_000;
-        private const uint HALFTONE = 4, SRCCOPY = 0x00CC0020;
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct RECT { public int Left, Top, Right, Bottom; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct BITMAPINFOHEADER
-        {
-            public uint biSize;
-            public int biWidth, biHeight;
-            public ushort biPlanes, biBitCount;
-            public uint biCompression, biSizeImage;
-            public int biXPelsPerMeter, biYPelsPerMeter;
-            public uint biClrUsed, biClrImportant;
-        }
-
-        private struct Dib { public IntPtr Dc, Bmp, Old, Bits; public int W, H; }
-
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BITMAPINFOHEADER bmi, uint usage, out IntPtr bits, IntPtr section, uint offset);
-        [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
-        [DllImport("gdi32.dll")] private static extern bool DeleteDC(IntPtr hdc);
-        [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr obj);
-        [DllImport("gdi32.dll")] private static extern IntPtr CreateSolidBrush(uint colorRef);
-        [DllImport("gdi32.dll")] private static extern int SetStretchBltMode(IntPtr hdc, uint mode);
-        [DllImport("gdi32.dll")] private static extern bool SetBrushOrgEx(IntPtr hdc, int x, int y, IntPtr prev);
-        [DllImport("gdi32.dll")] private static extern bool StretchBlt(IntPtr dst, int xd, int yd, int wd, int hd, IntPtr src, int xs, int ys, int ws, int hs, uint rop);
-        [DllImport("gdi32.dll")] private static extern bool GdiFlush();
-        [DllImport("user32.dll")] private static extern int FillRect(IntPtr hdc, ref RECT rect, IntPtr brush);
-        [DllImport("kernel32.dll", EntryPoint = "RtlMoveMemory")] private static extern void CopyMemory(IntPtr dest, IntPtr src, UIntPtr count);
+        private const int MaxSide = 8192;
 
         private readonly LiveStreamOptions _opt;
         private readonly RtmpEndpoint _endpoint;
@@ -87,12 +58,20 @@ namespace MinNote.Services
         private readonly object _frameLock = new();
         private readonly object _stateLock = new();
         private readonly PcmRing _ring = new(SampleRate * BytesPerFrame * RingMs / 1000);
-        private readonly byte[] _bgra;
+        private readonly LiveCompositor _comp;
         private readonly byte[] _nv12;
-        private Dib _src, _dst;
-        private bool _dirty = true;
-        private bool _gdiFreed;
-        private uint _bg = 0xFFFFFF;
+        private readonly AutoResetEvent _frameEvent = new(false); // bộ chụp báo có khung (mới hoặc lặp) ⇒ mã hoá ngay, nhịp theo bộ chụp
+        private volatile LiveScene _scene;
+        private volatile LiveWebcam? _camera;
+        private LiveScene? _lastScene;
+        private byte[] _camBuf = Array.Empty<byte>();
+        private int _camW, _camH;
+        private long _camSeq;
+        // Hai bộ đệm khung: luồng giao diện chép vào _pending (giữ khoá đúng lúc chép), luồng phát đổi chỗ rồi co _work ngoài khoá
+        private byte[] _pending = Array.Empty<byte>(), _work = Array.Empty<byte>();
+        private int _pendW, _pendH, _workW, _workH;
+        private uint _pendBg = 0xFFFFFF, _workBg = 0xFFFFFF;
+        private bool _hasNew;
         private Thread? _worker;
         private volatile bool _stopping;
         private volatile bool _micOn;
@@ -112,9 +91,40 @@ namespace MinNote.Services
             _opt = opt with { StreamKey = key };
             _log = log;
             _micOn = opt.Mic;
-            _bgra = new byte[opt.Width * opt.Height * 4];
+            _comp = new LiveCompositor(opt.Width, opt.Height);
             _nv12 = new byte[opt.Width * opt.Height * 3 / 2];
-            if (!CreateDib(ref _dst, opt.Width, opt.Height)) throw new InvalidOperationException("Không tạo được bộ đệm khung phát");
+            _scene = LiveScene.Plain(opt.Width, opt.Height);
+            _comp.Compose(_scene, null, 0, 0, 0xFFFFFF, null, 0, 0, _nv12, 0); // chưa có khung ⇒ phát trang trắng
+        }
+
+        /// <summary>Cỡ khung phát (điểm ảnh) — để dựng cảnh đúng cỡ.</summary>
+        public int Width => _opt.Width;
+
+        public int Height => _opt.Height;
+
+        /// <summary>Cảnh đang phát (bố cục, webcam, logo, dòng chữ); đổi được ngay khi đang phát. Phải dựng đúng cỡ khung phát.</summary>
+        public LiveScene Scene
+        {
+            get => _scene;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (value.Width != _opt.Width || value.Height != _opt.Height) throw new ArgumentException("Cảnh dựng cho cỡ khung khác");
+                _scene = value;
+            }
+        }
+
+        /// <summary>Webcam cho các bố cục có webcam (null ⇒ chỗ webcam hiện màu chờ).</summary>
+        public LiveWebcam? Camera
+        {
+            get => _camera;
+            set => _camera = value;
+        }
+
+        /// <summary>Bộ chụp báo "khung không đổi": phát lại khung cuối đúng nhịp (không chép gì).</summary>
+        public void RepeatFrame()
+        {
+            if (!_stopping) _frameEvent.Set();
         }
 
         /// <summary>Bật/tắt tiếng micro ngay khi đang phát (tắt ⇒ gửi im lặng).</summary>
@@ -150,18 +160,19 @@ namespace MinNote.Services
             try { _cts.Cancel(); } catch { }
         }
 
-        /// <summary>Gọi từ luồng giao diện sau mỗi lần cửa sổ Live chụp khung (BGRA top-down, stride w*4).</summary>
+        /// <summary>Gọi từ luồng chụp của cửa sổ Live sau mỗi khung (BGRA top-down, stride w*4).</summary>
         public void PushFrame(IntPtr bgra, int w, int h, uint bgRgb)
         {
-            if (_stopping || bgra == IntPtr.Zero || w < 2 || h < 2 || w > 8192 || h > 8192) return;
+            if (_stopping || bgra == IntPtr.Zero || w < 2 || h < 2 || w > MaxSide || h > MaxSide) return;
+            int bytes = w * h * 4;
             lock (_frameLock)
             {
-                if (_gdiFreed) return;
-                if ((_src.W != w || _src.H != h) && !CreateDib(ref _src, w, h)) return;
-                CopyMemory(_src.Bits, bgra, (UIntPtr)((long)w * h * 4));
-                _bg = bgRgb & 0xFFFFFF;
-                _dirty = true;
+                if (_pending.Length != bytes) _pending = new byte[bytes];
+                Marshal.Copy(bgra, _pending, 0, bytes);
+                (_pendW, _pendH, _pendBg) = (w, h, bgRgb & 0xFFFFFF);
+                _hasNew = true;
             }
+            _frameEvent.Set();
         }
 
         // ------------------------------------------------------------------ luồng phát
@@ -210,7 +221,6 @@ namespace MinNote.Services
             {
                 mic?.Dispose();
                 if (mfStarted) Mf.MFShutdown();
-                FreeGdi();
                 _log("[LiveStream] Đã kết thúc luồng phát");
             }
         }
@@ -229,25 +239,34 @@ namespace MinNote.Services
             bool gotKey = false;
             byte[] pcm = Array.Empty<byte>();
             long statMs = 0, statBytes = pub.BytesSent;
-            lock (_frameLock) _dirty = true; // phiên mới: dựng lại khung đầu
             _ring.Clear();
             _everLive = true;
             lock (_stateLock) if (_liveSinceMs < 0) _liveSinceMs = _clock.ElapsedMilliseconds;
             SetState(LiveStreamState.Live, "Đang phát trực tiếp");
             _log($"[LiveStream] Đã lên sóng {_opt.Width}x{_opt.Height} {fps} hình/giây {_opt.VideoKbps} kbps");
 
+            long interval = 1000 / fps;
+            var waits = new WaitHandle[] { _stopEvent, _frameEvent };
             while (!_stopping)
             {
                 if (pub.Fault is string fault) throw new IOException(fault);
                 long now = _clock.ElapsedMilliseconds - baseMs;
                 long due = frameNo * 1000 / fps;
-                if (due > now)
+                if (now - due > 3000 / fps) // trễ (mạng / CPU) ⇒ bỏ khung, bám lại đồng hồ
                 {
-                    if (_stopEvent.WaitOne((int)Math.Min(due - now, 1000))) break;
+                    frameNo = now * fps / 1000;
+                    due = frameNo * 1000 / fps;
+                }
+                if (due - now > interval) // khung tới sớm hơn nhịp phát ⇒ chờ (giữ khung mới nhất)
+                {
+                    if (_stopEvent.WaitOne((int)Math.Min(due - interval - now, 1000))) break;
                     continue;
                 }
-                if (now - due > 3000 / fps) frameNo = now * fps / 1000; // trễ (mạng / CPU) ⇒ bỏ khung, bám lại đồng hồ
-                due = frameNo * 1000 / fps;
+                // Nhịp theo bộ chụp: mỗi khung chụp mã hoá đúng một lần ⇒ hết cảnh khung lặp / nhảy cóc do hai đồng hồ lệch pha.
+                // Quá 1,5 nhịp không có khung (bộ chụp kẹt) ⇒ phát lại khung cuối để giữ đủ 30 hình/giây.
+                long deadline = due + interval * 3 / 2;
+                if (now < deadline && WaitHandle.WaitAny(waits, (int)(deadline - now)) == 0) break;
+                now = _clock.ElapsedMilliseconds - baseMs;
 
                 if (_micOn && mic == null && _clock.ElapsedMilliseconds >= _micRetryAtMs)
                 {
@@ -269,7 +288,7 @@ namespace MinNote.Services
                     samplesFed = want;
                 }
 
-                ComposeFrame();
+                ComposeFrame(now);
                 foreach (var (h264, t) in video.Encode(_nv12, due * 10_000, 10_000_000 / fps))
                 {
                     byte[]? tag = RtmpWire.VideoFrameTag(h264, out bool key, out byte[]? sps, out byte[]? pps);
@@ -320,64 +339,32 @@ namespace MinNote.Services
         }
 
         // ------------------------------------------------------------------ khung hình
-        private void ComposeFrame()
+        // Ghép lại khi có khung bảng mới / khung webcam mới / đổi cảnh / đang mờ dần; không thì giữ NV12 cũ (phát lại khung cuối)
+        private void ComposeFrame(long nowMs)
         {
+            bool fresh = false;
             lock (_frameLock)
             {
-                if (!_dirty || _gdiFreed) return;
-                var rc = new RECT { Right = _dst.W, Bottom = _dst.H };
-                IntPtr brush = CreateSolidBrush(ColorRef(_bg));
-                FillRect(_dst.Dc, ref rc, brush);
-                DeleteObject(brush);
-                if (_src.Dc != IntPtr.Zero)
+                if (_hasNew)
                 {
-                    var (x, y, w, h) = FitRect(_src.W, _src.H, _dst.W, _dst.H);
-                    SetStretchBltMode(_dst.Dc, HALFTONE);
-                    SetBrushOrgEx(_dst.Dc, 0, 0, IntPtr.Zero);
-                    StretchBlt(_dst.Dc, x, y, w, h, _src.Dc, 0, 0, _src.W, _src.H, SRCCOPY);
+                    (_pending, _work) = (_work, _pending);
+                    (_workW, _workH, _workBg) = (_pendW, _pendH, _pendBg);
+                    _hasNew = false;
+                    fresh = true;
                 }
-                GdiFlush();
-                Marshal.Copy(_dst.Bits, _bgra, 0, _bgra.Length);
-                _dirty = false;
             }
-            BgraToNv12(_bgra, _opt.Width, _opt.Height, _nv12);
-        }
-
-        private static bool CreateDib(ref Dib d, int w, int h)
-        {
-            FreeDib(ref d);
-            var bmi = new BITMAPINFOHEADER { biSize = (uint)Marshal.SizeOf<BITMAPINFOHEADER>(), biWidth = w, biHeight = -h, biPlanes = 1, biBitCount = 32 };
-            d.Dc = CreateCompatibleDC(IntPtr.Zero);
-            if (d.Dc == IntPtr.Zero) return false;
-            d.Bmp = CreateDIBSection(d.Dc, ref bmi, 0, out d.Bits, IntPtr.Zero, 0);
-            if (d.Bmp == IntPtr.Zero || d.Bits == IntPtr.Zero)
+            LiveScene scene = _scene;
+            bool camOn = LiveLayoutMath.UsesCam(scene.Settings.Layout);
+            if (camOn && _camera is LiveWebcam cam && cam.TryCopyLatest(ref _camBuf, out int cw, out int ch, ref _camSeq))
             {
-                FreeDib(ref d);
-                return false;
+                (_camW, _camH) = (cw, ch);
+                fresh = true;
             }
-            d.Old = SelectObject(d.Dc, d.Bmp);
-            d.W = w;
-            d.H = h;
-            return true;
-        }
-
-        private static void FreeDib(ref Dib d)
-        {
-            if (d.Dc != IntPtr.Zero && d.Old != IntPtr.Zero) SelectObject(d.Dc, d.Old);
-            if (d.Bmp != IntPtr.Zero) DeleteObject(d.Bmp);
-            if (d.Dc != IntPtr.Zero) DeleteDC(d.Dc);
-            d = default;
-        }
-
-        private void FreeGdi()
-        {
-            lock (_frameLock)
-            {
-                if (_gdiFreed) return;
-                _gdiFreed = true;
-                FreeDib(ref _src);
-                FreeDib(ref _dst);
-            }
+            if (!fresh && ReferenceEquals(scene, _lastScene) && !_comp.Fading) return;
+            bool hasCam = camOn && _camera != null && _camW > 0;
+            // ngoài khoá: bộ chụp không phải chờ
+            _comp.Compose(scene, _workW > 0 ? _work : null, _workW, _workH, _workBg, hasCam ? _camBuf : null, _camW, _camH, _nv12, nowMs);
+            _lastScene = scene;
         }
 
         /// <summary>Thuần logic: co (srcW×srcH) vừa khít khung (dstW×dstH), giữ tỉ lệ, căn giữa.</summary>
@@ -389,9 +376,6 @@ namespace MinNote.Services
             int h = Math.Clamp((int)Math.Round(srcH * s), 1, dstH);
             return ((dstW - w) / 2, (dstH - h) / 2, w, h);
         }
-
-        /// <summary>Thuần logic: 0x00RRGGBB ⇒ COLORREF GDI (0x00BBGGRR).</summary>
-        public static uint ColorRef(uint rgb) => ((rgb & 0xFF) << 16) | (rgb & 0xFF00) | ((rgb >> 16) & 0xFF);
 
         /// <summary>Thuần logic: BGRA (stride w*4) ⇒ NV12 BT.709 dải hẹp (Y 16–235), sắc độ lấy trung bình 2×2. w, h chẵn.</summary>
         public static void BgraToNv12(byte[] bgra, int w, int h, byte[] nv12)
@@ -414,19 +398,15 @@ namespace MinNote.Services
                     int sb = bgra[a] + bgra[b] + bgra[c] + bgra[d];
                     int sg = bgra[a + 1] + bgra[b + 1] + bgra[c + 1] + bgra[d + 1];
                     int sr = bgra[a + 2] + bgra[b + 2] + bgra[c + 2] + bgra[d + 2];
-                    nv12[uv + x] = (byte)(128 + ((-26 * sr - 87 * sg + 113 * sb + 512) >> 10));
-                    nv12[uv + x + 1] = (byte)(128 + ((112 * sr - 102 * sg - 10 * sb + 512) >> 10));
+                    nv12[uv + x] = LiveFrameScaler.Cb(sr, sg, sb);
+                    nv12[uv + x + 1] = LiveFrameScaler.Cr(sr, sg, sb);
                 }
             }
         }
 
-        private static byte Luma(byte[] p, int i) => (byte)(16 + ((47 * p[i + 2] + 157 * p[i + 1] + 16 * p[i] + 128) >> 8));
+        private static byte Luma(byte[] p, int i) => LiveFrameScaler.Luma(p[i + 2], p[i + 1], p[i]);
 
-        public void Dispose()
-        {
-            Stop();
-            if (_worker == null) FreeGdi(); // chưa từng chạy ⇒ tự dọn; đang chạy ⇒ luồng phát dọn khi thoát
-        }
+        public void Dispose() => Stop();
     }
 
     /// <summary>Bộ đệm vòng PCM: đầy thì bỏ phần cũ nhất (giữ độ trễ micro thấp). Dung lượng làm tròn về bội 4 byte (16 bit stereo).</summary>

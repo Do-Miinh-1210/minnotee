@@ -26,7 +26,7 @@ namespace MinNote.Services
 {
     internal static partial class AssetManifest
     {
-        public const string GeneratedUtc = "2026-12-10T14:56:16.041Z";
+        public const string GeneratedUtc = "2026-12-10T23:41:52.884Z";
         public const int FileCount = 120;
         public const string PakSha256 = "6d0a937c4384bfd21fe20a1fb0e82e96e97224269541721a5928d362d0f75520";
 
@@ -57,7 +57,7 @@ namespace MinNote.Services
                 ["assets/minnote-geo-rigidity.js"] = "eb3e09ce5599d6969623870fa37b043ca004c2272405754092982165eeb9069a",
                 ["assets/minnote-hand-cursor.js"] = "db66409a153eb2b2c2b224abc606939cbe3e05dd068df520aed3ff970276f4df",
                 ["assets/minnote-mea-sync.js"] = "f7ffc32882bf28e5974def5afc4ec37546e6598388aa4af2f178b4910347a22b",
-                ["assets/minnote-mobile-bridge.js"] = "b5c361692b21f6c0dc14b5c171b572ac173bc98077d43846814a20a42f2525b2",
+                ["assets/minnote-mobile-bridge.js"] = "06004aa7403466701e3fb3de756418de6a674b35b3ac65a27605474aaeeb1ab0",
                 ["assets/minnote-mobile-license.js"] = "58016611f30a5b020e1c227c440515e9a02495532f28f37fcc82fae2f2390e25",
                 ["assets/minnote-mobile.css"] = "33ad1530456134059f53fb56b3d74d594283195c3db3385754997bb1f10626d6",
                 ["assets/minnote-motion-bridge.css"] = "7589308ea8aa260f7c813efe8cc7a147212a80f37a8a451d482f135cb7ada76f",
@@ -147,12 +147,12 @@ namespace MinNote.Services
                 ["geo-motion-replay.js"] = "413cebd1f308ea394526457573acc7e0228fdfe902826fa8201bd35f735efdb1",
                 ["geo-params-studio.css"] = "0aa9991d8f8153660f3c03d65a82c1847b34686a8f0464d071aeda2168fc0bfe",
                 ["geo-params-studio.js"] = "21b23e067fb2e4954bb586e83c0578a9dc0ba81aa85c265cb910588fdc42d5d6",
-                ["index.html"] = "0304e9699ab9774ffdd1f13f1232aa5390adc37849973ea524a336ad79f13bf3",
+                ["index.html"] = "b56e51d9489c8ab6ca3152afd742fbf15e95d4679403fb77af065a1e45bd0b9d",
                 ["katex.min.css"] = "4597f0d14fe81bdcf985a0a667e2cc16d4cae413f6f1f66b5bcd6f4f32bceb96",
                 ["katex.min.js"] = "e6bfe5deebd4c7ccd272055bab63bd3ab2c73b907b6e6a22d352740a81381fd4",
                 ["mathjax/tex-svg.js"] = "d4295dc33744836935c1399feece5159577b34c5c8ffb9f1c6324cd82e03a882",
                 ["mindmap.html"] = "d8fedc85c05e148fe69dc79cca2bb57335d2e4974c0247b72f5002265de58d68",
-                ["sw-mobile.js"] = "b197c25a1b2b825c61b40065d832b76258473a0465e8b2c8a8972fa057e9315c",
+                ["sw-mobile.js"] = "a1349b2071ae43ea7687e0f6630a3ee58d41d6a2892e931c66f1052ba2ddc936",
             };
     }
 }

@@ -18,12 +18,14 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using MinNote.Services;
@@ -109,6 +111,8 @@ namespace MinNote.Views
     public sealed class LiveStreamDialog
     {
         private const string LiveProducerUrl = "https://www.facebook.com/live/producer";
+        private const uint WDA_EXCLUDEFROMCAPTURE = 0x11;
+        [DllImport("user32.dll", SetLastError = true)] private static extern bool SetWindowDisplayAffinity(IntPtr hWnd, uint affinity);
         private static readonly Brush PanelBg = Frozen(0x0F, 0x17, 0x2A);
         private static readonly Brush PanelEdge = Frozen(0x33, 0x41, 0x55);
         private static readonly Brush TextMain = Frozen(0xF1, 0xF5, 0xF9);
@@ -133,6 +137,7 @@ namespace MinNote.Views
         private readonly TextBlock _status;
         private readonly TextBlock _stats;
         private readonly DispatcherTimer _timer;
+        private readonly LiveScenePanel _scene;
         private LiveStreamSession? _session;
         private string? _stopReason;
 
@@ -184,7 +189,7 @@ namespace MinNote.Views
             var root = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             root.Children.Add(new TextBlock { Text = "Phát trực tiếp lên Facebook / YouTube", Foreground = TextMain, FontSize = 16, FontWeight = FontWeights.SemiBold });
             root.Children.Add(Hint("Facebook: Live Producer → chọn \"Phần mềm phát trực tiếp\" (Streaming software) → chép URL máy chủ và Khoá luồng dán vào đây. " +
-                                   "Hình phát chính là cửa sổ \"MinNote — Live\" (chỉ trang viết). YouTube: Studio → Phát trực tiếp → URL & khoá luồng."));
+                                   "Hình phát lấy trang viết trong cửa sổ \"MinNote — Live\", ghép theo Cảnh phát bên phải. YouTube: Studio → Phát trực tiếp → URL & khoá luồng."));
             root.Children.Add(Label("URL máy chủ (Server URL)"));
             root.Children.Add(_server);
             root.Children.Add(Label("Khoá luồng (Stream key) — giữ bí mật, ai có khoá đều phát được lên trang của bạn"));
@@ -197,6 +202,23 @@ namespace MinNote.Views
             root.Children.Add(_status);
             root.Children.Add(_stats);
             root.Children.Add(Hint("Sau khi \"Đang phát\", quay lại Facebook bấm \"Phát trực tiếp\" (Go live). Đóng hộp thoại này hoặc cửa sổ Live sẽ dừng phát."));
+            root.Width = 460;
+
+            // Cột phải: Cảnh phát (xem trước, bố cục, webcam, logo); chữ trên sóng nằm dưới cột trái — cao hơn màn hình nhỏ thì cuộn
+            _scene = new LiveScenePanel(live, log, owner.Dispatcher);
+            root.Children.Add(_scene.TextView);
+            var layout = new Grid();
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var sceneScroll = new ScrollViewer
+            {
+                Content = _scene.View,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                MaxHeight = Math.Max(420, SystemParameters.WorkArea.Height - 90)
+            };
+            Grid.SetColumn(sceneScroll, 1);
+            layout.Children.Add(root);
+            layout.Children.Add(sceneScroll);
 
             _win = new Window
             {
@@ -206,8 +228,7 @@ namespace MinNote.Views
                 Title = "MinNote — Phát trực tiếp",
                 Owner = owner,
                 Icon = owner.Icon,
-                Width = 500,
-                SizeToContent = SizeToContent.Height,
+                SizeToContent = SizeToContent.WidthAndHeight,
                 ResizeMode = ResizeMode.NoResize,
                 ShowInTaskbar = false,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
@@ -215,9 +236,16 @@ namespace MinNote.Views
                 BorderBrush = PanelEdge,
                 Foreground = TextMain,
                 FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI"),
-                Content = root
+                Content = layout
             };
             _win.Closed += (_, _) => OnClosed();
+            _win.SourceInitialized += (_, _) =>
+            {
+                // Hộp thoại đè lên vùng viết suốt buổi phát: loại khỏi ảnh chụp ⇒ không lọt lên sóng, và Live vẫn chụp màn hình
+                // nhanh (BitBlt) thay vì coi là "bị che" rồi phải PrintWindow cả cửa sổ app mỗi khung
+                if (!SetWindowDisplayAffinity(new WindowInteropHelper(_win).Handle, WDA_EXCLUDEFROMCAPTURE))
+                    _log($"[LiveStream] SetWindowDisplayAffinity lỗi {Marshal.GetLastWin32Error()} (Windows cũ: Live lấy hình bằng PrintWindow khi hộp thoại đè vùng viết)");
+            };
             _timer = new DispatcherTimer(DispatcherPriority.Background, _win.Dispatcher) { Interval = TimeSpan.FromMilliseconds(500) };
             _timer.Tick += (_, _) => Refresh();
             _live.StateChanged += OnLiveState;
@@ -262,6 +290,7 @@ namespace MinNote.Views
             }
             if (!_live.IsOpen) _live.SetOpen(true);
             _stopReason = null;
+            _scene.Attach(_session);
             _live.Streamer = _session;
             _session.Start();
             SetEditable(false);
@@ -295,6 +324,7 @@ namespace MinNote.Views
         private void Finish(Brush color, string message)
         {
             _timer.Stop();
+            _scene.Detach();
             if (_session != null)
             {
                 if (_live.Streamer == _session) _live.Streamer = null;
@@ -320,6 +350,7 @@ namespace MinNote.Views
         {
             _timer.Stop();
             _live.StateChanged -= OnLiveState;
+            _scene.Dispose();
             if (_session != null)
             {
                 if (_live.Streamer == _session) _live.Streamer = null;

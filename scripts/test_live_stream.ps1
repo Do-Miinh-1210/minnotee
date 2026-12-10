@@ -12,8 +12,9 @@
 #   3. -ProbeFacebook: chỉ bắt tay TLS + lệnh connect tới rtmps://live-api-s.facebook.com:443/rtmp (KHÔNG publish, không dùng khoá).
 #   4. -Ui: cửa sổ chủ giả (nửa đỏ / nửa xanh) → cửa sổ Live thật → hộp thoại "Phát trực tiếp" thật, bấm nút bằng UI Automation,
 #      rồi kiểm màu khung hình máy chủ RTMP cục bộ nhận được. Mở cửa sổ trên màn hình ~20 s; tạm thay live-stream.json rồi trả lại.
-# Chạy: powershell -File scripts/test_live_stream.ps1 [-ProbeFacebook] [-SkipE2E] [-Ui]   (cần build Release trước)
-param([switch]$ProbeFacebook, [switch]$SkipE2E, [switch]$Ui)
+#   5. -Camera: bật webcam thật ~3 giây, chỉ đếm khung trong bộ nhớ (không lưu ảnh).
+# Chạy: powershell -File scripts/test_live_stream.ps1 [-ProbeFacebook] [-SkipE2E] [-Ui] [-Camera]   (cần build Release trước)
+param([switch]$ProbeFacebook, [switch]$SkipE2E, [switch]$Ui, [switch]$Camera)
 
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -54,6 +55,9 @@ int fails = 0;
 void Check(bool ok, string name) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
 bool Bytes(byte[]? a, params int[] b) => a != null && a.Select(x => (int)x).SequenceEqual(b);
 bool Throws(Action a) { try { a(); return false; } catch (ArgumentException) { return true; } }
+[DllImport("user32.dll")] static extern bool GetWindowDisplayAffinity(IntPtr hWnd, out uint affinity);
+[DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr ctx);
+SetProcessDpiAwarenessContext(new IntPtr(-4)); // Per-Monitor V2 như app.manifest của MinNote (toạ độ vật lý cho Desktop Duplication)
 string mode = args.Length > 0 ? args[0] : "unit";
 
 if (mode == "unit")
@@ -138,7 +142,210 @@ if (mode == "unit")
     Check(Throws(() => LiveStreamSession.BgraToNv12(new byte[36], 3, 3, new byte[27])), "NV12: kích thước lẻ -> ném lỗi");
     Check(LiveStreamSession.FitRect(1126, 583, 1280, 720) == (0, 28, 1280, 663), "vùng viết rộng -> viền trên/dưới");
     Check(LiveStreamSession.FitRect(720, 1280, 1280, 720) == (437, 0, 405, 720) && LiveStreamSession.FitRect(0, 5, 1280, 720) == (0, 0, 0, 0), "vùng viết dọc -> viền hai bên; rỗng -> 0");
-    Check(LiveStreamSession.ColorRef(0x112233) == 0x332211, "màu nền 0xRRGGBB -> COLORREF");
+    // Co khung song song (thay StretchBlt HALFTONE một lõi): giữ tỉ lệ, viền màu trang, nét mảnh không mất, đủ nhanh cho 1080p30
+    byte[] Fill(int w, int h, Func<int, int, (int B, int G, int R)> f)
+    {
+        var a = new byte[w * h * 4];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) { var c = f(x, y); int i = (y * w + x) * 4; a[i] = (byte)c.B; a[i + 1] = (byte)c.G; a[i + 2] = (byte)c.R; a[i + 3] = 255; }
+        return a;
+    }
+    var rnd = new Random(7);
+    var small = Fill(64, 32, (_, _) => (rnd.Next(256), rnd.Next(256), rnd.Next(256)));
+    var refNv = new byte[64 * 32 * 3 / 2];
+    LiveStreamSession.BgraToNv12(small, 64, 32, refNv);
+    var boxed = new byte[64 * 48 * 3 / 2];
+    new LiveFrameScaler(64, 48).ToNv12(small, 64, 32, 0x000000, boxed);
+    bool same = boxed.AsSpan(8 * 64, 32 * 64).SequenceEqual(refNv.AsSpan(0, 32 * 64)) && boxed.AsSpan(64 * 48 + 4 * 64, 16 * 64).SequenceEqual(refNv.AsSpan(64 * 32, 16 * 64));
+    bool bars = boxed.Take(8 * 64).Concat(boxed.Skip(40 * 64).Take(8 * 64)).All(v => v == 16) && boxed.Skip(64 * 48).Take(4 * 64).All(v => v == 128);
+    Check(same && bars, "co khung: cùng tỉ lệ -> giữ nguyên từng điểm (Y + UV), viền đen trên/dưới");
+    var red2 = new byte[6];
+    LiveStreamSession.BgraToNv12(Px((0, 0, 200), (0, 0, 200), (0, 0, 200), (0, 0, 200)), 2, 2, red2);
+    foreach (var (sw, sh, dw, dh) in new[] { (1126, 583, 1920, 1080), (1126, 583, 1280, 720), (3000, 1500, 1280, 720), (720, 1280, 1280, 720) })
+    {
+        var o = new byte[dw * dh * 3 / 2];
+        new LiveFrameScaler(dw, dh).ToNv12(Fill(sw, sh, (_, _) => (0, 0, 200)), sw, sh, 0xFFFFFF, o);
+        var (fx, fy, fw, fh) = LiveStreamSession.FitRect(sw, sh, dw, dh);
+        int uv = dw * dh + (fy + fh / 2) / 2 * dw + (fx + fw / 2) / 2 * 2;
+        bool inner = o[fy * dw + fx] == red2[0] && o[(fy + fh - 1) * dw + fx + fw - 1] == red2[0] && o[(fy + fh / 2) * dw + fx + fw / 2] == red2[0] && o[uv] == red2[4] && o[uv + 1] == red2[5];
+        bool edge = (fy == 0 || o[0] == 235) && (fx == 0 || o[(dh / 2) * dw] == 235);
+        Check(inner && edge, $"co khung {sw}x{sh} -> {dw}x{dh}: trong khung đúng màu tới sát mép, viền trắng");
+    }
+    var lined = Fill(3840, 2160, (x, _) => x == 1001 ? (0, 0, 0) : (255, 255, 255));
+    var lo = new byte[1280 * 720 * 3 / 2];
+    new LiveFrameScaler(1280, 720).ToNv12(lined, 3840, 2160, 0xFFFFFF, lo);
+    int minY = Enumerable.Range(0, 1280).Min(x => (int)lo[360 * 1280 + x]);
+    Check(minY < 190, $"co nhỏ 3 lần (màn 4K -> 720p): nét rộng 1 điểm ảnh không bị mất (Y thấp nhất {minY})");
+    Check(Throws(() => new LiveFrameScaler(1281, 720)) && Throws(() => new LiveFrameScaler(64, 48).ToNv12(new byte[10], 4, 4, 0, new byte[64 * 48 * 3 / 2])), "co khung: đích lẻ / nguồn thiếu byte -> ném lỗi");
+    var paper = Fill(1126, 583, (x, y) => ((x * 7 + y) % 256, 255, (x + y * 3) % 256));
+    foreach (var (dw, dh) in new[] { (1920, 1080), (1280, 720) })
+    {
+        var sc = new LiveFrameScaler(dw, dh);
+        var o = new byte[dw * dh * 3 / 2];
+        for (int i = 0; i < 3; i++) sc.ToNv12(paper, 1126, 583, 0xFFFFFF, o);
+        var t = Stopwatch.StartNew();
+        for (int i = 0; i < 20; i++) sc.ToNv12(paper, 1126, 583, 0xFFFFFF, o);
+        double avg = t.Elapsed.TotalMilliseconds / 20;
+        Check(avg < 8, $"co vùng viết 1126x583 -> {dw}x{dh}: {avg:F1} ms/khung (< 8 ms; GDI HALFTONE cũ 13–17 ms)");
+    }
+    var r255 = new byte[6];
+    LiveStreamSession.BgraToNv12(Px((0, 0, 255), (0, 0, 255), (0, 0, 255), (0, 0, 255)), 2, 2, r255);
+    var sub = Enumerable.Repeat((byte)77, 64 * 48 * 3 / 2).ToArray();
+    new LiveFrameScaler(64, 48).Draw(Fill(20, 10, (_, _) => (0, 0, 255)), 20, 10, 0xFFFFFF, new LiveRect(10, 10, 40, 30), sub);
+    Check(sub[9 * 64 + 10] == 77 && sub[10 * 64 + 9] == 77 && sub[10 * 64 + 10] == 235 && sub[20 * 64 + 10] == 63 && sub[20 * 64 + 49] == 63 && sub[20 * 64 + 50] == 77
+        && sub[40 * 64 + 10] == 77 && sub[64 * 48 + 4 * 64 + 8] == 77 && sub[64 * 48 + 5 * 64 + 10] == 128,
+        "co vào khung con (bảng nhỏ / cạnh webcam): đúng trong khung, nền trang quanh bảng, ngoài khung giữ nguyên");
+    Check(Throws(() => new LiveFrameScaler(64, 48).Draw(new byte[800], 20, 10, 0, new LiveRect(9, 10, 40, 30), sub)) && Throws(() => new LiveFrameScaler(64, 48).Draw(new byte[800], 20, 10, 0, new LiveRect(40, 10, 40, 30), sub)),
+        "co vào khung con: khung lẻ / tràn khung phát -> ném lỗi");
+
+    // Bố cục cảnh phát (kiểu OBS rút gọn): khung chẵn cho NV12, nằm trong khung phát, logo + dòng chữ không đè webcam
+    var dsc = LiveSceneSettings.Default;
+    var full = new LiveRect(0, 0, 1280, 720);
+    var lb = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.Board }, 1280, 720);
+    Check(lb.Board == full && lb.Cam == null, "bố cục Chỉ bảng: bảng phủ cả khung, không webcam");
+    var lc = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.BoardCam, CamCorner = LiveCorner.BottomRight, CamSize = 1, CamShape = LiveCamShape.Circle }, 1280, 720);
+    Check(lc.Board == full && lc.Cam == new LiveRect(1028, 468, 230, 230) && lc.Shape == LiveCamShape.Circle, "Bảng + webcam: webcam tròn 230x230 góc phải dưới, cách mép 22");
+    var lr = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.BoardCam, CamCorner = LiveCorner.TopLeft, CamShape = LiveCamShape.Rect, CamSize = 1 }, 1280, 720);
+    Check(lr.Cam == new LiveRect(22, 22, 306, 172), "webcam chữ nhật 16:9 góc trái trên");
+    var lg = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.CamBig, CamCorner = LiveCorner.BottomLeft }, 1280, 720);
+    Check(lg.Cam == full && lg.Board == new LiveRect(22, 452, 436, 246) && lg.Shape == LiveCamShape.Rect, "Webcam lớn: webcam phủ khung, bảng nhỏ góc trái dưới");
+    var ls = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.SideBySide }, 1280, 720);
+    Check(ls.Board == new LiveRect(22, 22, 802, 676) && ls.Cam == new LiveRect(846, 86, 412, 550) && ls.Shape == LiveCamShape.Rounded, "Cạnh nhau: bảng trái 2/3, webcam phải bo góc");
+    var lw = LiveLayoutMath.Arrange(dsc with { Layout = LiveLayout.Waiting }, 1280, 720);
+    Check(lw.Board == null && lw.Cam == null, "Màn hình chờ: không bảng, không webcam");
+    bool allOk = true;
+    foreach (LiveLayout L in Enum.GetValues<LiveLayout>())
+        foreach (LiveCorner C in Enum.GetValues<LiveCorner>())
+            foreach (LiveCamShape S in Enum.GetValues<LiveCamShape>())
+                for (int z = 0; z < 3; z++)
+                    foreach (var (W2, H2) in new[] { (1280, 720), (1920, 1080), (384, 216) })
+                    {
+                        var s2 = dsc with { Layout = L, CamCorner = C, CamShape = S, CamSize = z, LogoCorner = LiveCorner.TopLeft };
+                        var a = LiveLayoutMath.Arrange(s2, W2, H2);
+                        var rs = new[] { a.Board, a.Cam, LiveLayoutMath.LogoBox(s2, W2, H2), LiveLayoutMath.BannerSlot(s2, W2, H2) }.Where(r => r != null).Select(r => r!.Value).ToList();
+                        allOk &= rs.All(r => r.X % 2 == 0 && r.Y % 2 == 0 && r.W % 2 == 0 && r.H % 2 == 0 && r.W > 0 && r.H > 0 && r.X >= 0 && r.Y >= 0 && r.X + r.W <= W2 && r.Y + r.H <= H2);
+                        LiveRect? smallBox = L == LiveLayout.BoardCam ? a.Cam : L == LiveLayout.CamBig ? a.Board : null;
+                        if (smallBox is LiveRect sm)
+                            allOk &= !LiveLayoutMath.Overlaps(sm, LiveLayoutMath.BannerSlot(s2, W2, H2)) && !LiveLayoutMath.Overlaps(sm, LiveLayoutMath.LogoBox(s2, W2, H2));
+                    }
+    Check(allOk, "mọi bố cục / góc / khung / cỡ ở 720p, 1080p, ảnh xem trước: khung chẵn, trong khung; logo + dòng chữ không đè webcam");
+    Check(LiveWebcam.PickBest(new[] { (640, 480, 30.0), (1280, 720, 30.0), (1920, 1080, 30.0), (1280, 720, 10.0) }) == 1
+        && LiveWebcam.PickBest(new[] { (640, 480, 30.0), (1920, 1080, 30.0) }) == 1 && LiveWebcam.PickBest(new[] { (1280, 720, 15.0), (640, 480, 15.0) }) == 0
+        && LiveWebcam.PickBest(Array.Empty<(int, int, double)>()) == -1, "webcam: chọn định dạng gần 720p nhất, ưu tiên ≥ 24 hình/giây");
+
+    // Lưu cảnh phát: không có bí mật, giá trị ngoài khoảng bị kẹp, tệp hỏng -> mặc định
+    string scp = Path.Combine(Path.GetTempPath(), "minnote_scene_" + Guid.NewGuid().ToString("N") + ".json");
+    try
+    {
+        LiveSceneSettings.Save(scp, dsc with { Layout = LiveLayout.CamBig, BannerText = "Toán 12 — Hình học", CamSize = 9, LogoCorner = LiveCorner.BottomRight, LogoOpacity = 500 });
+        var sb = LiveSceneSettings.Load(scp);
+        Check(sb.Layout == LiveLayout.CamBig && sb.BannerText == "Toán 12 — Hình học" && sb.CamSize == 2 && sb.LogoCorner == LiveCorner.TopRight && sb.LogoOpacity == 100,
+            "cảnh phát: lưu / đọc lại; cỡ, độ đục kẹp lại; logo chỉ ở góc trên");
+        File.WriteAllText(scp, "{ hỏng");
+        Check(LiveSceneSettings.Load(scp) == LiveSceneSettings.Default && LiveSceneSettings.Load(scp + ".khong-co") == LiveSceneSettings.Default, "tệp cảnh hỏng / chưa có -> mặc định");
+    }
+    finally { File.Delete(scp); }
+    Check(new LiveSceneSettings(BannerText: new string('a', 500)).Normalize().BannerText.Length == LiveSceneSettings.MaxText, "dòng chữ quá dài -> cắt bớt");
+
+    // Ghép lớp vào NV12 (logo / chữ): pha trộn alpha đúng màu, ngoài lớp giữ nguyên
+    byte[] Solid(int n, byte b, byte g, byte r, byte al) => Enumerable.Range(0, n).SelectMany(_ => new[] { b, g, r, al }).ToArray();
+    int UvAt(int x, int y, int W2, int H2) => W2 * H2 + y / 2 * W2 + x / 2 * 2;
+    var nb = new byte[64 * 48 * 3 / 2];
+    LiveBlend.FillNv12(nb, 64, 48, 0x000000);
+    Check(nb[0] == 16 && nb[64 * 48 - 1] == 16 && nb[64 * 48] == 128 && nb[^1] == 128, "tô nền NV12 đen");
+    LiveBlend.BlendImage(new LiveOverlayImage(8, 8, 8, 8, Solid(64, 0, 0, 255, 255)), nb, 64, 48);
+    Check(nb[8 * 64 + 8] == 63 && nb[15 * 64 + 15] == 63 && nb[7 * 64 + 8] == 16 && nb[8 * 64 + 16] == 16 && nb[UvAt(8, 8, 64, 48)] == r255[4] && nb[UvAt(8, 8, 64, 48) + 1] == r255[5] && nb[UvAt(6, 8, 64, 48)] == 128,
+        "lớp đục màu đỏ: Y/UV đúng như đổi màu chuẩn, ngoài lớp giữ nguyên");
+    LiveBlend.BlendImage(new LiveOverlayImage(20, 8, 4, 4, Solid(16, 128, 128, 128, 128)), nb, 64, 48);
+    Check(Math.Abs(nb[8 * 64 + 20] - 126) <= 1 && Math.Abs(nb[UvAt(20, 8, 64, 48)] - 128) <= 1, $"lớp trắng đục 50% trên nền đen -> xám giữa (Y {nb[8 * 64 + 20]} ≈ 126)");
+    LiveBlend.BlendImage(new LiveOverlayImage(30, 8, 4, 4, new byte[64]), nb, 64, 48);
+    Check(nb[8 * 64 + 30] == 16, "lớp trong suốt -> giữ nguyên");
+    Check(Throws(() => LiveBlend.BlendImage(new LiveOverlayImage(9, 8, 4, 4, new byte[64]), nb, 64, 48)) && Throws(() => LiveBlend.BlendImage(new LiveOverlayImage(62, 8, 4, 4, new byte[64]), nb, 64, 48)),
+        "lớp lệch lẻ / tràn khung -> ném lỗi");
+
+    // Webcam: cắt phủ (cover) giữ tỉ lệ, khung tròn, viền trắng, lật gương
+    var nc = new byte[64 * 64 * 3 / 2];
+    LiveBlend.FillNv12(nc, 64, 64, 0x000000);
+    var camLR = Fill(40, 20, (x, _) => x < 20 ? (0, 0, 255) : (0, 255, 0));
+    var blender = new LiveCamBlender();
+    blender.Blend(camLR, 40, 20, false, new LiveRect(16, 16, 32, 32), LiveCamShape.Circle, 0, nc, 64, 64);
+    Check(nc[32 * 64 + 24] == 63 && nc[32 * 64 + 40] == 172 && nc[16 * 64 + 16] == 16 && nc[17 * 64 + 17] == 16, "webcam tròn: cắt phủ (trái đỏ / phải xanh lá), góc ngoài vòng tròn giữ nền");
+    blender.Blend(camLR, 40, 20, true, new LiveRect(16, 16, 32, 32), LiveCamShape.Circle, 0, nc, 64, 64);
+    Check(nc[32 * 64 + 24] == 172 && nc[32 * 64 + 40] == 63, "lật gương: trái / phải đổi chỗ");
+    blender.Blend(camLR, 40, 20, false, new LiveRect(16, 16, 32, 32), LiveCamShape.Circle, 3, nc, 64, 64);
+    Check(nc[17 * 64 + 32] > 200 && nc[32 * 64 + 24] == 63, "viền trắng quanh webcam, bên trong vẫn là hình");
+    blender.Blend(Fill(64, 64, (_, _) => (0, 0, 255)), 64, 64, false, new LiveRect(0, 0, 64, 64), LiveCamShape.Rect, 0, nc, 64, 64);
+    Check(nc[0] == 63 && nc[64 * 64 - 1] == 63 && nc[64 * 64] == r255[4] && nc[^1] == r255[5], "webcam chữ nhật phủ cả khung (Webcam lớn): mọi điểm là hình");
+
+    // Chuyển cảnh + ảnh xem trước
+    var fm = new byte[] { 255, 100, 0, 255 };
+    LiveBlend.Mix(new byte[] { 0, 100, 200, 255 }, fm, 128, 4);
+    Check(Bytes(fm, 128, 100, 100, 255), "chuyển cảnh: trộn 50% hai khung");
+    var toBgra = new byte[16];
+    LiveBlend.Nv12ToBgra(r255, 2, 2, toBgra);
+    var whiteNv = new byte[6];
+    LiveStreamSession.BgraToNv12(Px((255, 255, 255), (255, 255, 255), (255, 255, 255), (255, 255, 255)), 2, 2, whiteNv);
+    var wbk = new byte[16];
+    LiveBlend.Nv12ToBgra(whiteNv, 2, 2, wbk);
+    Check(toBgra[2] > 245 && toBgra[1] < 12 && toBgra[0] < 12 && toBgra[3] == 255 && wbk.All(v => v > 250), "NV12 -> BGRA (ảnh xem trước): đỏ ra đỏ, trắng ra trắng");
+
+    // Ghép cảnh hoàn chỉnh + chuyển cảnh mờ dần theo thời gian
+    var comp = new LiveCompositor(320, 180);
+    var boardRed = Fill(160, 90, (_, _) => (0, 0, 255));
+    var camBlue = Fill(64, 48, (_, _) => (255, 0, 0));
+    var cv = new byte[320 * 180 * 3 / 2];
+    var sBC = new LiveScene(dsc with { Layout = LiveLayout.BoardCam, CamCorner = LiveCorner.BottomRight, CamShape = LiveCamShape.Rect, Fade = true }, 320, 180, Array.Empty<LiveOverlayImage>(), null);
+    var camR = LiveLayoutMath.Arrange(sBC.Settings, 320, 180).Cam!.Value;
+    int Yc(LiveRect r) => cv[(r.Y + r.H / 2) * 320 + r.X + r.W / 2];
+    comp.Compose(sBC, boardRed, 160, 90, 0xFFFFFF, camBlue, 64, 48, cv, 0);
+    Check(cv[10 * 320 + 10] == 63 && Yc(camR) == 32, "ghép cảnh Bảng + webcam: bảng đỏ, webcam xanh đúng chỗ");
+    var sB = sBC with { Settings = sBC.Settings with { Layout = LiveLayout.Board } };
+    comp.Compose(sB, boardRed, 160, 90, 0xFFFFFF, camBlue, 64, 48, cv, 1000);
+    int y0 = Yc(camR);
+    comp.Compose(sB, boardRed, 160, 90, 0xFFFFFF, camBlue, 64, 48, cv, 1000 + LiveCompositor.FadeMs / 2);
+    int yMid = Yc(camR);
+    comp.Compose(sB, boardRed, 160, 90, 0xFFFFFF, camBlue, 64, 48, cv, 1000 + LiveCompositor.FadeMs + 1);
+    int yEnd = Yc(camR);
+    Check(y0 == 32 && yMid > 40 && yMid < 56 && yEnd == 63 && !comp.Fading, $"chuyển cảnh mờ dần: đầu {y0} = cảnh cũ, giữa {yMid} pha trộn, cuối {yEnd} = cảnh mới");
+    comp.Compose(sB with { Settings = sB.Settings with { Layout = LiveLayout.Waiting, Fade = false } }, boardRed, 160, 90, 0xFFFFFF, null, 0, 0, cv, 5000);
+    Check(cv[0] == 35 && cv[90 * 320 + 160] == 35, "Màn hình chờ: nền màu cảnh, không có bảng");
+    comp.Compose(sBC with { Settings = sBC.Settings with { Fade = false } }, boardRed, 160, 90, 0xFFFFFF, null, 0, 0, cv, 6000);
+    Check(Yc(camR) != 63 && cv[10 * 320 + 10] == 63, "webcam chưa có hình: chỗ webcam tô màu chờ, không để lộ bảng");
+
+    // Chữ / logo / màn hình chờ vẽ sẵn bằng WPF (luồng STA, chỉ khi đổi cài đặt)
+    LiveScene? built = null, builtW = null;
+    string logoPng = Path.Combine(Path.GetTempPath(), "minnote_logo_" + Guid.NewGuid().ToString("N") + ".png");
+    var sta = new Thread(() =>
+    {
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap(200, 100, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        var dv = new System.Windows.Media.DrawingVisual();
+        using (var dc = dv.RenderOpen()) dc.DrawRectangle(System.Windows.Media.Brushes.Orange, null, new System.Windows.Rect(0, 0, 200, 100));
+        bmp.Render(dv);
+        var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+        enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+        using (var fs = File.Create(logoPng)) enc.Save(fs);
+        built = LiveSceneRenderer.Build(dsc with { Layout = LiveLayout.BoardCam, BannerText = "Toán 12 — Ôn thi THPT", LogoPath = logoPng, LogoCorner = LiveCorner.TopRight }, 1280, 720);
+        builtW = LiveSceneRenderer.Build(dsc with { Layout = LiveLayout.Waiting, WaitingText = "Buổi học sắp bắt đầu" }, 1280, 720);
+    });
+    sta.SetApartmentState(ApartmentState.STA);
+    sta.Start();
+    sta.Join();
+    File.Delete(logoPng);
+    bool InFrame(LiveOverlayImage o, int W2, int H2) => o.X >= 0 && o.Y >= 0 && o.X + o.W <= W2 && o.Y + o.H <= H2 && o.X % 2 == 0 && o.Y % 2 == 0 && o.W % 2 == 0 && o.H % 2 == 0 && o.Pbgra.Length == o.W * o.H * 4;
+    var ovs = built?.Overlays ?? Array.Empty<LiveOverlayImage>();
+    Check(built != null && ovs.Count == 2 && ovs.All(o => InFrame(o, 1280, 720)) && built.CamPlaceholder != null && InFrame(built.CamPlaceholder, 1280, 720),
+        "vẽ sẵn: logo + dòng chữ + chỗ chờ webcam, khung chẵn trong khung phát");
+    if (built != null)
+    {
+        var logoBox = LiveLayoutMath.LogoBox(built.Settings, 1280, 720);
+        var banSlot = LiveLayoutMath.BannerSlot(built.Settings, 1280, 720);
+        var logoO = ovs.FirstOrDefault(o => LiveLayoutMath.Overlaps(new LiveRect(o.X, o.Y, o.W, o.H), logoBox));
+        Check(logoO != null && logoO.W <= logoBox.W && logoO.H <= logoBox.H && logoO.Pbgra[(logoO.H / 2 * logoO.W + logoO.W / 2) * 4 + 3] > 200, "logo: thu vừa ô góc phải trên, không trong suốt");
+        var banO = ovs.FirstOrDefault(o => o != logoO);
+        Check(banO != null && banO.X >= banSlot.X && banO.X + banO.W <= banSlot.X + banSlot.W && banO.Y >= banSlot.Y && banO.Pbgra.Where((_, i) => i % 4 == 3).Count(al => al > 200) > banO.W * banO.H / 3,
+            "dòng chữ dưới: nền đục, nằm trong ô không đè webcam");
+    }
+    Check(builtW != null && builtW.Overlays.Any(o => Math.Abs(o.X + o.W / 2 - 640) <= 2 && Math.Abs(o.Y + o.H / 2 - 360) <= 40), "màn hình chờ: chữ ở giữa khung");
 
     // Bộ đệm micro
     var ring = new PcmRing(18);
@@ -175,8 +382,9 @@ if (mode == "unit")
 }
 else if (mode == "e2e")
 {
-    // Phát thật tới ffmpeg -listen: khung 1126x583 (cỡ vùng viết) có thanh xanh chạy ngang, micro tắt (im lặng)
-    using var s = new LiveStreamSession(new LiveStreamOptions("rtmp://127.0.0.1:19350/live", "minnote-test", 1280, 720, 3000, false), m => Console.WriteLine("  " + m));
+    // Phát thật tới ffmpeg -listen: khung 1126x583 (cỡ vùng viết) có thanh xanh chạy ngang, micro tắt (im lặng); 720p hoặc 1080p
+    int eh = args.Length > 1 ? int.Parse(args[1]) : 720;
+    using var s = new LiveStreamSession(new LiveStreamOptions("rtmp://127.0.0.1:19350/live", "minnote-test", eh * 16 / 9, eh, eh >= 1080 ? 5000 : 3000, false), m => Console.WriteLine("  " + m));
     s.Start();
     const int w = 1126, h = 583;
     var px = new byte[w * h * 4];
@@ -184,11 +392,13 @@ else if (mode == "e2e")
     var clock = Stopwatch.StartNew();
     bool wasLive = false;
     int maxKbps = 0;
+    double pushMax = 0; // PushFrame chạy trên luồng chụp của app: không được chờ luồng phát co khung
+    long n = 0;         // khung thứ n: thanh xanh dịch đúng 16 điểm ảnh mỗi khung ⇒ bên nhận đo được khung lặp / khung mất (giật)
     try
     {
         while (clock.ElapsedMilliseconds < 7000)
         {
-            int bar = (int)(clock.ElapsedMilliseconds / 8 % (w - 40));
+            int bar = (int)(n * 16 % (w - 40));
             for (int y = 0; y < h; y++)
                 for (int x = 0; x < w; x++)
                 {
@@ -196,12 +406,16 @@ else if (mode == "e2e")
                     bool blue = x >= bar && x < bar + 40;
                     px[i] = 255; px[i + 1] = blue ? (byte)80 : (byte)255; px[i + 2] = blue ? (byte)30 : (byte)255;
                 }
+            var pt = Stopwatch.StartNew();
             s.PushFrame(pin.AddrOfPinnedObject(), w, h, 0xFFFFFF);
             var snap = s.Snapshot();
-            if (snap.State == LiveStreamState.Live) wasLive = true;
+            if (snap.State == LiveStreamState.Live) { wasLive = true; if (clock.ElapsedMilliseconds > 2000) pushMax = Math.Max(pushMax, pt.Elapsed.TotalMilliseconds); }
             maxKbps = Math.Max(maxKbps, snap.Kbps);
             if (snap.State == LiveStreamState.Failed) { Console.WriteLine("  lỗi: " + snap.Message); break; }
-            Thread.Sleep(33);
+            // Nhịp 30 hình/giây chính xác như bộ chụp của app (Sleep thô chỉ khi còn xa, sát giờ thì quay vòng)
+            n++;
+            double due = n * 1000.0 / 30;
+            while (clock.Elapsed.TotalMilliseconds < due) { if (due - clock.Elapsed.TotalMilliseconds > 20) Thread.Sleep(1); else Thread.SpinWait(64); }
         }
         s.Stop();
         var end = Stopwatch.StartNew();
@@ -209,6 +423,7 @@ else if (mode == "e2e")
         Check(wasLive, "e2e: lên sóng tới máy chủ RTMP cục bộ");
         Check(s.Snapshot().State == LiveStreamState.Stopped, "e2e: dừng sạch (" + s.Snapshot().Message + ")");
         Check(maxKbps > 300 && maxKbps < 6000, $"e2e: tốc độ gửi hợp lý ({maxKbps} kbps)");
+        Check(pushMax < 5, $"e2e {eh}p: nhận khung không phải chờ luồng phát (chậm nhất {pushMax:F1} ms < 5 ms)");
     }
     finally { pin.Free(); }
 }
@@ -218,6 +433,9 @@ else if (mode == "ui")
     string cfg = LiveStreamSettings.DefaultPath;
     byte[]? backup = File.Exists(cfg) ? File.ReadAllBytes(cfg) : null;
     LiveStreamSettings.Save(cfg, new LiveStreamSettings("rtmp://127.0.0.1:19350/live", "minnote-test", true, false, 0));
+    string sceneCfg = LiveSceneSettings.DefaultPath; // cảnh của người dùng: cất đi, test chạy với cảnh mặc định (Chỉ bảng, không webcam)
+    byte[]? sceneBackup = File.Exists(sceneCfg) ? File.ReadAllBytes(sceneCfg) : null;
+    LiveSceneSettings.Save(sceneCfg, LiveSceneSettings.Default);
     System.Windows.Application? app = null;
     LiveStageController? live = null;
     var ready = new ManualResetEventSlim();
@@ -277,8 +495,43 @@ else if (mode == "ui")
             string? onAir = WaitFor(() => FindText(dlg, t => t.StartsWith("● ĐANG PHÁT")), 15000);
             Check(onAir != null, "ui: hiện " + (onAir ?? "(không lên sóng)"));
             Check(OnUi(() => live!.IsOpen && live.Streamer != null), "ui: tự mở cửa sổ Live và gắn luồng phát");
+            Thread.Sleep(2500);
+            var (cpath, cfps) = OnUi(() => (live!.CapturePath, live.CaptureFps));
+            Check(cpath == "dda" && cfps >= 28 && cfps <= 32, $"ui: Live chụp bằng Desktop Duplication trên luồng nền ({cpath}), {cfps:F1} hình/giây (đồng hồ cũ ~21)");
+            // Đo khi Live chụp bằng Desktop Duplication suốt lượt đo. Cửa sổ ngoài (của người dùng) đè vùng viết ⇒ Live chuyển sang
+            // PrintWindow (đường cũ, có chạm luồng giao diện) ⇒ lượt đó không đại diện, đo lại (tối đa 3 lượt)
+            var lat = new List<double>();
+            bool cleanRound = false;
+            for (int round = 0; round < 3 && !cleanRound; round++)
+            {
+                lat.Clear();
+                cleanRound = true;
+                for (int i = 0; i < 150; i++)
+                {
+                    var t0 = Stopwatch.StartNew();
+                    app!.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Input);
+                    lat.Add(t0.Elapsed.TotalMilliseconds);
+                    cleanRound &= live!.CapturePath == "dda";
+                    Thread.Sleep(7);
+                }
+                if (!cleanRound) Console.WriteLine($"  (lượt đo {round + 1}: vùng viết bị cửa sổ khác đè, Live chụp bằng {live!.CapturePath} ⇒ đo lại)");
+            }
+            lat.Sort();
+            Check(cleanRound && lat[lat.Count * 95 / 100] < 12, $"ui: luồng giao diện không bị việc chụp chặn (p95 {lat[lat.Count * 95 / 100]:F1} ms, chậm nhất {lat[^1]:F1} ms; BitBlt cũ 22–42 ms mỗi khung){(cleanRound ? "" : " — vùng viết bị đè suốt 3 lượt")}");
+            Check(OnUi(() => app!.Windows.Cast<System.Windows.Window>().Where(w => w.Title == "MinNote — Phát trực tiếp")
+                    .Any(w => GetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(w).Handle, out uint a) && a == 0x11)),
+                "ui: hộp thoại phát loại khỏi ảnh chụp (không lọt lên sóng, không bắt Live chụp chậm bằng PrintWindow)");
             Thread.Sleep(6000);
             Check(WaitFor(() => FindText(dlg, t => t.StartsWith("Tốc độ gửi")), 3000) != null, "ui: hiện tốc độ gửi");
+            // Đổi cảnh ngay khi đang phát: bấm ô bố cục như người dùng; bên nhận kiểm khung hình tại mốc in ra
+            Check(Press(dlg, "Màn hình chờ"), "ui: bấm bố cục Màn hình chờ khi đang phát");
+            // InvokePattern của WPF chỉ xếp lượt bấm vào hàng đợi giao diện ⇒ chờ tối đa 2 giây cho tới khi luồng phát nhận cảnh, rồi mới đánh mốc
+            bool waitingOn = SpinWait.SpinUntil(() => OnUi(() => live!.Streamer?.Scene.Settings.Layout) == LiveLayout.Waiting, 2000);
+            Console.WriteLine($"MARK waiting {OnUi(() => live!.Streamer?.Snapshot().LiveFor.TotalSeconds ?? -1).ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}");
+            Check(waitingOn, "ui: luồng phát nhận cảnh Màn hình chờ");
+            Thread.Sleep(2500);
+            Check(Press(dlg, "Chỉ bảng"), "ui: bấm bố cục Chỉ bảng");
+            Thread.Sleep(1500);
             string? png = Environment.GetEnvironmentVariable("MINNOTE_LIVE_DIALOG");
             if (!string.IsNullOrEmpty(png)) OnUi(() =>
             {
@@ -309,6 +562,32 @@ else if (mode == "ui")
         OnUi(() => { live?.SetOpen(false); app!.Shutdown(); return 0; });
         ui.Join(5000);
         if (backup != null) File.WriteAllBytes(cfg, backup); else File.Delete(cfg);
+        if (sceneBackup != null) File.WriteAllBytes(sceneCfg, sceneBackup); else File.Delete(sceneCfg);
+    }
+}
+else if (mode == "cam")
+{
+    // Chỉ chạy khi gọi -Camera: bật webcam thật ~3 giây, đếm khung trong bộ nhớ (không lưu ảnh nào)
+    var devs = LiveWebcam.ListDevices();
+    Console.WriteLine("  webcam: " + (devs.Count == 0 ? "(không có)" : string.Join(" | ", devs)));
+    if (devs.Count == 0) Console.WriteLine("SKIP không có webcam");
+    else
+    {
+        using var cam = LiveWebcam.Start(devs[0], m => Console.WriteLine("  " + m));
+        Check(cam != null, "webcam: mở được thiết bị đầu tiên");
+        if (cam != null)
+        {
+            byte[] buf = Array.Empty<byte>();
+            long seq = 0;
+            int cw = 0, ch = 0, got = 0;
+            var t = Stopwatch.StartNew();
+            while (t.ElapsedMilliseconds < 1000) { cam.TryCopyLatest(ref buf, out cw, out ch, ref seq); Thread.Sleep(10); } // khởi động / tự cân sáng
+            long seq0 = seq;
+            t.Restart();
+            while (t.ElapsedMilliseconds < 2000) { if (cam.TryCopyLatest(ref buf, out cw, out ch, ref seq)) got++; Thread.Sleep(5); }
+            bool varied = cw > 0 && buf.Take(cw * ch * 4).Where((_, i) => i % 4 != 3).Distinct().Count() > 8;
+            Check(cw >= 320 && ch >= 240 && got >= 20 && varied, $"webcam: nhận hình {cw}x{ch}, {got / 2.0:F0} hình/giây, có nội dung");
+        }
     }
 }
 else if (mode == "probe-fb")
@@ -341,21 +620,27 @@ try {
         Write-Output 'SKIP e2e (không có ffmpeg hoặc -SkipE2E)'
     } else {
         $ffprobe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
-        $flv = Join-Path $dir 'nhan.flv'
-        $ff = Start-Process -FilePath $ffmpeg -PassThru -NoNewWindow -RedirectStandardError (Join-Path $dir 'ffmpeg.log') -ArgumentList @(
+        foreach ($eh in @(1080, 720)) {
+        $ew = $eh * 16 / 9
+        $flv = Join-Path $dir "nhan$eh.flv"
+        $ff = Start-Process -FilePath $ffmpeg -PassThru -NoNewWindow -RedirectStandardError (Join-Path $dir "ffmpeg$eh.log") -ArgumentList @(
             '-hide_banner', '-loglevel', 'error', '-listen', '1', '-timeout', '30',
             '-i', 'rtmp://127.0.0.1:19350/live/minnote-test', '-c', 'copy', '-y', $flv)
         Start-Sleep -Milliseconds 1500
-        & $exe e2e
+        & $exe e2e $eh
         if ($LASTEXITCODE -ne 0) { $code = 1 }
         if (-not $ff.WaitForExit(15000)) { Stop-Process -Id $ff.Id -Force; Write-Output 'FAIL ffmpeg không tự kết thúc khi bên phát ngắt'; $code = 1 }
-        $info = & $ffprobe -v error -show_entries 'stream=codec_type,codec_name,profile,has_b_frames,width,height,sample_rate,channels:format=duration' -of json $flv | ConvertFrom-Json
+        $info = & $ffprobe -v error -count_frames -show_entries 'stream=codec_type,codec_name,profile,has_b_frames,width,height,sample_rate,channels,nb_read_frames:format=duration' -of json $flv | ConvertFrom-Json
         $v = $info.streams | Where-Object codec_type -eq 'video'
         $a = $info.streams | Where-Object codec_type -eq 'audio'
-        $dur = [double]$info.format.duration
-        $ok = $v.codec_name -eq 'h264' -and $v.profile -eq 'Main' -and $v.has_b_frames -eq 0 -and $a.profile -eq 'LC' -and $v.width -eq 1280 -and $v.height -eq 720 -and $a.codec_name -eq 'aac' -and $a.sample_rate -eq '48000' -and $a.channels -eq 2 -and $dur -gt 4 -and $dur -lt 9
+        $dur = [double]::Parse($info.format.duration, [Globalization.CultureInfo]::InvariantCulture)
+        $ok = $v.codec_name -eq 'h264' -and $v.profile -eq 'Main' -and $v.has_b_frames -eq 0 -and $a.profile -eq 'LC' -and $v.width -eq $ew -and $v.height -eq $eh -and $a.codec_name -eq 'aac' -and $a.sample_rate -eq '48000' -and $a.channels -eq 2 -and $dur -gt 4 -and $dur -lt 9
         Write-Output ("{0} ffprobe: video {1} {8} (B-frame {9}) {2}x{3}, audio {4}-{10} {5} Hz {6} kênh, dài {7:0.0} s" -f ($(if ($ok) { 'PASS' } else { 'FAIL' })), $v.codec_name, $v.width, $v.height, $a.codec_name, $a.sample_rate, $a.channels, $dur, $v.profile, $v.has_b_frames, $a.profile)
         if (-not $ok) { $code = 1 }
+        $fps = [int]$v.nb_read_frames / [Math]::Max(0.1, $dur)
+        $fok = $fps -ge 28
+        Write-Output ("{0} {1}p: nhận được {2:0.0} hình/giây (≥ 28; bỏ khung khi co / mã hoá không kịp)" -f ($(if ($fok) { 'PASS' } else { 'FAIL' })), $eh, $fps)
+        if (-not $fok) { $code = 1 }
         $keys = @(& $ffprobe -v error -select_streams v:0 -skip_frame nokey -show_entries frame=pts_time -of csv=p=0 $flv | ForEach-Object { $t = ($_ -split ',')[0].Trim(); if ($t) { [double]::Parse($t, [Globalization.CultureInfo]::InvariantCulture) } })
         $gaps = @(); for ($i = 1; $i -lt $keys.Count; $i++) { $gaps += $keys[$i] - $keys[$i - 1] }
         $maxGap = if ($gaps.Count) { ($gaps | Measure-Object -Maximum).Maximum } else { 99 }
@@ -368,7 +653,24 @@ try {
         $dok = [string]::IsNullOrWhiteSpace($decodeErr)
         Write-Output ("{0} giải mã toàn bộ tệp nhận được không lỗi" -f ($(if ($dok) { 'PASS' } else { "FAIL ($($decodeErr.Trim()))" })))
         if (-not $dok) { $code = 1 }
-        if ($env:MINNOTE_LIVE_FRAME) { & $ffmpeg -v error -ss 3 -i $flv -frames:v 1 -y $env:MINNOTE_LIVE_FRAME }
+        # Độ mượt: thanh xanh dịch đúng 1 bước mỗi khung gửi ⇒ khung nhận được phải dịch đều (khung lặp = giật, khung mất = nhảy cóc)
+        $gray = Join-Path $dir "bar$eh.gray"
+        & $ffmpeg -v error -i $flv -vf 'crop=iw:4:0:ih/2,scale=320:1:flags=area' -f rawvideo -pix_fmt gray -y $gray
+        $g = [IO.File]::ReadAllBytes($gray)
+        $pos = @(for ($f = 0; $f -lt [int]($g.Length / 320); $f++) {
+            $sw = 0.0; $sx = 0.0
+            for ($x = 0; $x -lt 320; $x++) { $d = 255 - $g[$f * 320 + $x]; if ($d -gt 60) { $sw += $d; $sx += $d * $x } }
+            if ($sw -gt 0) { $sx / $sw } else { -1 }
+        })
+        $steps = @(for ($i = 1; $i -lt $pos.Count; $i++) { if ($pos[$i] -ge 0 -and $pos[$i - 1] -ge 0) { $d = $pos[$i] - $pos[$i - 1]; if ($d -gt -50) { $d } } })
+        $good = @($steps | Where-Object { [Math]::Abs($_ - 4.55) -lt 1.6 }).Count
+        $rep = @($steps | Where-Object { [Math]::Abs($_) -lt 1 }).Count
+        $ratio = if ($steps.Count) { $good / $steps.Count } else { 0 }
+        $sok = $steps.Count -ge 120 -and $ratio -ge 0.95
+        Write-Output ("{0} {1}p mượt: {2}/{3} khung dịch đều ({4:P0}), {5} khung lặp (≥ 95%)" -f ($(if ($sok) { 'PASS' } else { 'FAIL' })), $eh, $good, $steps.Count, $ratio, $rep)
+        if (-not $sok) { $code = 1 }
+        if ($env:MINNOTE_LIVE_FRAME -and $eh -eq 720) { & $ffmpeg -v error -ss 3 -i $flv -frames:v 1 -y $env:MINNOTE_LIVE_FRAME }
+        }
     }
 
     if ($Ui -and $ffmpeg) {
@@ -378,8 +680,11 @@ try {
             '-hide_banner', '-loglevel', 'error', '-listen', '1', '-timeout', '60',
             '-i', 'rtmp://127.0.0.1:19350/live/minnote-test', '-c', 'copy', '-y', $uiFlv)
         Start-Sleep -Milliseconds 1500
-        & $exe ui
+        $uiOut = @(& $exe ui)
         if ($LASTEXITCODE -ne 0) { $code = 1 }
+        $uiOut | Write-Output
+        $markLine = $uiOut | Where-Object { $_ -like 'MARK waiting *' } | Select-Object -First 1
+        $markAt = if ($markLine) { [double]::Parse(($markLine -split ' ')[2], [Globalization.CultureInfo]::InvariantCulture) } else { -1 }
         if (-not $ff.WaitForExit(15000)) { Stop-Process -Id $ff.Id -Force; Write-Output 'FAIL ffmpeg không tự kết thúc khi bên phát ngắt'; $code = 1 }
         $raw = Join-Path $dir 'ui.rgb'
         & $ffmpeg -v error -ss 3 -i $uiFlv -frames:v 1 -vf scale=16:9 -f rawvideo -pix_fmt rgb24 -y $raw
@@ -389,7 +694,20 @@ try {
         $cok = $l[0] -gt 150 -and $l[2] -lt 90 -and $r[2] -gt 150 -and $r[0] -lt 90
         Write-Output ("{0} ui: khung nhận được đúng nội dung cửa sổ (trái RGB {1}, phải RGB {2})" -f ($(if ($cok) { 'PASS' } else { 'FAIL' })), ($l -join ','), ($r -join ','))
         if (-not $cok) { $code = 1 }
+        $wraw = Join-Path $dir 'ui-wait.rgb'
+        if ($markAt -ge 0) { & $ffmpeg -v error -ss ($markAt + 1.2).ToString([Globalization.CultureInfo]::InvariantCulture) -i $uiFlv -frames:v 1 -vf scale=16:9 -f rawvideo -pix_fmt rgb24 -y $wraw }
+        $wp = if (Test-Path $wraw) { [IO.File]::ReadAllBytes($wraw) } else { @() }
+        $wc = if ($wp.Length -eq 432) { $wp[((1 * 16 + 1) * 3)..((1 * 16 + 1) * 3 + 2)] } else { @(255, 255, 255) }
+        $wok = $wc[0] -lt 60 -and $wc[1] -lt 60 -and $wc[2] -lt 80 -and $wc[2] -ge $wc[0]
+        Write-Output ("{0} ui: sau khi bấm Màn hình chờ ({1:0.0} s) khung phát đổi sang nền cảnh (RGB {2})" -f ($(if ($wok) { 'PASS' } else { 'FAIL' })), $markAt, ($wc -join ','))
+        if (-not $wok) { $code = 1 }
+        if ($env:MINNOTE_LIVE_UI_WAIT_FRAME -and $markAt -ge 0) { & $ffmpeg -v error -ss ($markAt + 1.2).ToString([Globalization.CultureInfo]::InvariantCulture) -i $uiFlv -frames:v 1 -y $env:MINNOTE_LIVE_UI_WAIT_FRAME }
         if ($env:MINNOTE_LIVE_UI_FRAME) { & $ffmpeg -v error -ss 3 -i $uiFlv -frames:v 1 -y $env:MINNOTE_LIVE_UI_FRAME }
+    }
+
+    if ($Camera) {
+        & $exe cam
+        if ($LASTEXITCODE -ne 0) { $code = 1 }
     }
 
     if ($ProbeFacebook) {
