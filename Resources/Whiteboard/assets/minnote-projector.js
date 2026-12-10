@@ -49,8 +49,93 @@
     return false;
   }
 
+  var PAPER_INSET = 1;   // bỏ 1px mép trang (bóng đổ của trang chạm mép) để TV không có vạch xám
+  var MIN_PAPER = 80;    // phần trang thấy được nhỏ hơn ngưỡng này ⇒ giữ nguyên khung nhìn
+
+  /**
+   * Thuần logic: cắt khung nhìn của bảng (đã bỏ thanh cuộn) về đúng phần trang giấy đang thấy,
+   * để TV không chiếu nền bàn hai bên trang. Phía nào trang tràn quá khung nhìn thì giữ mép khung nhìn.
+   * view {x,y,w,h}, col {left,width,top,bottom}: px CSS cùng gốc toạ độ trang web.
+   */
+  function clipToPaper(view, col) {
+    if (!view) return null;
+    if (!col || !isFinite(col.left) || !isFinite(col.width) || !isFinite(col.top) || !isFinite(col.bottom)) return view;
+    var vr = view.x + view.w, vb = view.y + view.h;
+    var pl = col.left + PAPER_INSET, pr = col.left + col.width - PAPER_INSET;
+    var pt = col.top + PAPER_INSET, pb = col.bottom - PAPER_INSET;
+    var l = Math.max(view.x, Math.ceil(pl)), r = Math.min(vr, Math.floor(pr));
+    var t = Math.max(view.y, Math.ceil(pt)), b = Math.min(vb, Math.floor(pb));
+    if (r - l < MIN_PAPER || b - t < MIN_PAPER) return view;
+    return { x: l, y: t, w: r - l, h: b - t };
+  }
+
+  /** Thuần logic: màu giấy dạng #rrggbb (chấp nhận #rgb); không hợp lệ ⇒ null (host tự lấy mẫu màu). */
+  function normalizePaper(c) {
+    if (typeof c !== 'string') return null;
+    var s = c.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(s)) return s;
+    if (/^#[0-9a-f]{3}$/.test(s)) return '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+    return null;
+  }
+
+  var BAND_MIN_ASPECT = 4 / 3; // dựng sẵn dải đủ cho TV / máy chiếu hẹp nhất thường gặp (4:3)
+  var BAND_MAX_CSS = 900;      // vùng viết quá dẹt: không dựng dải cao hơn mức này
+  var BAND_MAX_PX = 1920;      // bề ngang tối đa của ảnh dải (TV Full HD)
+
+  /**
+   * Thuần logic: chiều cao (px CSS) mỗi dải trên/dưới cần dựng để vùng w×h phủ kín TV tỉ lệ ≥ 4:3.
+   * TV rộng hơn vùng viết thì hai bên là mép trang thật (không cần dải) ⇒ 0.
+   */
+  function bandExtent(w, h) {
+    if (!(w > 0) || !(h > 0)) return 0;
+    var need = Math.ceil((w / BAND_MIN_ASPECT - h) / 2);
+    return need > 0 ? Math.min(need, BAND_MAX_CSS) : 0;
+  }
+
+  /** Thuần logic: chỉ số các trang (đỉnh tops[i], cao heights[i], px CSS màn hình) chạm dải dọc [y0, y1). */
+  function pagesInBand(tops, heights, y0, y1) {
+    var out = [];
+    for (var i = 0; i < tops.length; i++) {
+      if (tops[i] < y1 && tops[i] + heights[i] > y0) out.push(i);
+    }
+    return out;
+  }
+
+  var SHADOW_MAX = 48; // bóng đổ lớn hơn mức này coi như hiệu ứng lạ: không cắt thêm quá ngưỡng
+
+  /**
+   * Thuần logic: bóng đổ (box-shadow đã tính, px) lan ra ngoài mỗi cạnh bao xa — để cắt vùng chiếu tránh cả
+   * bóng mờ của thanh công cụ nổi (không thì TV có vệt xám mờ ở mép). Bóng "inset" không lan ra ngoài.
+   */
+  function shadowReach(css) {
+    var out = { top: 0, bottom: 0, left: 0, right: 0 };
+    if (typeof css !== 'string' || css === 'none') return out;
+    var layers = css.replace(/\([^)]*\)/g, '()').split(',');
+    for (var i = 0; i < layers.length; i++) {
+      if (/\binset\b/.test(layers[i])) continue;
+      var n = (layers[i].match(/-?\d*\.?\d+px/g) || []).map(parseFloat);
+      if (n.length < 2) continue;
+      var e = Math.max(0, n[2] || 0) + (n[3] || 0);
+      out.top = Math.max(out.top, e - n[1]);
+      out.bottom = Math.max(out.bottom, e + n[1]);
+      out.left = Math.max(out.left, e - n[0]);
+      out.right = Math.max(out.right, e + n[0]);
+    }
+    for (var k in out) out[k] = Math.min(SHADOW_MAX, Math.ceil(out[k]));
+    return out;
+  }
+
   if (typeof module === 'object' && module.exports) {
-    module.exports = { visibleColor: visibleColor, chainNeedsFreeze: chainNeedsFreeze, FREEZE_MIN: FREEZE_MIN };
+    module.exports = {
+      visibleColor: visibleColor,
+      chainNeedsFreeze: chainNeedsFreeze,
+      clipToPaper: clipToPaper,
+      normalizePaper: normalizePaper,
+      bandExtent: bandExtent,
+      pagesInBand: pagesInBand,
+      shadowReach: shadowReach,
+      FREEZE_MIN: FREEZE_MIN
+    };
   }
 
   if (typeof window === 'undefined') return;
@@ -130,6 +215,189 @@
     return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) };
   }
 
+  /** Engine bảng đang hiển thị (bỏ qua engine cũ đã tháo khỏi trang). */
+  function liveBoard() {
+    var b = window.__minnoteBoard;
+    var sc = b && b.scroller;
+    return sc && sc.isConnected && sc.clientWidth >= 40 && sc.clientHeight >= 40 ? b : null;
+  }
+
+  /**
+   * Vùng chiếu gốc: phần trang giấy đang thấy trong khung cuộn (không gồm thanh cuộn, không gồm nền bàn).
+   * Không đọc được engine ⇒ khung nhìn của bảng trừ thanh cuộn; không có bảng ⇒ null.
+   */
+  function paperArea() {
+    var b = liveBoard();
+    var sc = b ? b.scroller : document.querySelector('main.board .board-scroller');
+    if (!sc || sc.clientWidth < 40 || sc.clientHeight < 40) return null;
+    var r = sc.getBoundingClientRect();
+    var view = { x: Math.round(r.left), y: Math.round(r.top), w: sc.clientWidth, h: sc.clientHeight };
+    if (!b) return view;
+    var z = b.zoom, pw = b.mnPageW, ox = b.offsetX;
+    var pages = b.doc && b.doc.pages, n = pages ? pages.length : 0;
+    if (!(z > 0) || !(pw > 0) || !isFinite(ox) || !n || typeof b.pageTop !== 'function') return view;
+    var lastBottom = typeof b.phOf === 'function' ? b.pageTop(n - 1) + b.phOf(n - 1) : b.pageTop(n);
+    return clipToPaper(view, {
+      left: r.left + ox - sc.scrollLeft,
+      width: pw * z,
+      top: r.top + b.pageTop(0) * z - sc.scrollTop,
+      bottom: r.top + lastBottom * z - sc.scrollTop
+    });
+  }
+
+  /** Màu giấy của sổ đang mở (đúng màu engine tô trang) để TV tô hai dải viền liền màu trang. */
+  function paperColor() {
+    var b = liveBoard();
+    var d = b && (b.view || b.doc);
+    return normalizePaper(d && d.paperColor) || (b ? '#ffffff' : null);
+  }
+
+  var BAND_IDLE_MS = 700;     // chỉ nội dung trang đổi (vừa viết / sửa): chờ ngừng tay mới vẽ lại dải, khỏi giật nét
+  var BAND_SETTLE_MS = 1500;  // sau khi cuộn / thu phóng: vẽ lại thêm một lần (hình, công thức có thể nạp chậm)
+
+  /** Toạ độ màn hình (px CSS) của mọi trang: đỉnh, chiều cao; mép trái cột trang; độ thu phóng. */
+  function pageGeometry(b) {
+    var sc = b.scroller, r = sc.getBoundingClientRect(), z = b.zoom;
+    var n = b.doc.pages.length, tops = [], hs = [];
+    for (var i = 0; i < n; i++) {
+      tops.push(r.top + b.pageTop(i) * z - sc.scrollTop);
+      hs.push(b.phOf(i) * z);
+    }
+    return { tops: tops, hs: hs, left: r.left + b.offsetX - sc.scrollLeft, z: z };
+  }
+
+  /**
+   * Vẽ phần trang THẬT (nền giấy + bài, chữ, đồ thị, hình, nét viết) của dải ngang [y0, y0 + hCss) px CSS màn hình,
+   * cùng bề ngang vùng chiếu, bằng chính hàm vẽ trang của engine ⇒ TV hiện tiếp trang liền mạch phía trên / dưới
+   * phần giáo viên đang thấy, không còn dải trống cắt ngang.
+   */
+  function paintBand(b, g, area, y0, hCss, q, paper) {
+    var cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(area.w * q));
+    cv.height = Math.max(1, Math.round(hCss * q));
+    var ctx = cv.getContext('2d');
+    ctx.fillStyle = paper || '#ffffff'; // ngoài trang (đầu / cuối sổ, khe giữa hai trang): màu giấy trơn
+    ctx.fillRect(0, 0, cv.width, cv.height);
+    var hit = pagesInBand(g.tops, g.hs, y0, y0 + hCss);
+    for (var k = 0; k < hit.length; k++) {
+      var p = hit[k];
+      ctx.save();
+      ctx.setTransform(q * g.z, 0, 0, q * g.z, (g.left - area.x) * q, (g.tops[p] - y0) * q);
+      ctx.beginPath();
+      ctx.rect(0, 0, b.mnPageW, g.hs[p] / g.z);
+      ctx.clip();
+      b.mnPaintPage(ctx, p);
+      ctx.restore();
+    }
+    return cv.toDataURL('image/png');
+  }
+
+  /** Hình học: vị trí vùng chiếu, cuộn, thu phóng, số / cỡ trang, kiểu giấy. Đổi ⇒ vẽ lại dải ngay. */
+  function bandGeoKey(b, area, ext) {
+    var d = b.doc, sc = b.scroller, n = d.pages.length;
+    return [area.x, area.y, area.w, area.h, ext, sc.scrollTop, sc.scrollLeft, b.zoom, b.offsetX, n,
+      b.pageTop(n - 1) + b.phOf(n - 1), d.paper, d.spacing, d.lineColor, d.lineWeight, d.paperColor, d.margins,
+      d.titleBox, d.infinite, d.paperImage ? String(d.paperImage).length : 0, b.pagesApart, b.pageBreaks].join('|');
+  }
+
+  var pageIds = typeof WeakMap === 'function' ? new WeakMap() : null;
+  var nextPageId = 1;
+
+  /** Dấu nội dung một trang: đối tượng trang (engine thay khi sửa) + số hộp / nét (phòng khi sửa tại chỗ). */
+  function pageSig(p) {
+    if (!p || typeof p !== 'object') return '-';
+    var id = 0;
+    if (pageIds) {
+      id = pageIds.get(p) || 0;
+      if (!id) {
+        id = nextPageId++;
+        pageIds.set(p, id);
+      }
+    }
+    return id + ':' + (p.items ? p.items.length : 0) + ':' + (p.strokes ? p.strokes.length : 0);
+  }
+
+  /** Nội dung các trang chạm hai dải (kèm trang kề: hộp / nét tràn sang). Đổi ⇒ vẽ lại khi người dùng ngừng tay. */
+  function bandContentKey(b, g, area, ext) {
+    var hit = pagesInBand(g.tops, g.hs, area.y - ext, area.y)
+      .concat(pagesInBand(g.tops, g.hs, area.y + area.h, area.y + area.h + ext));
+    if (!hit.length) return '';
+    var pages = b.doc.pages;
+    var lo = Math.max(0, Math.min.apply(null, hit) - 1), hi = Math.min(pages.length - 1, Math.max.apply(null, hit) + 1);
+    var parts = [];
+    for (var i = lo; i <= hi; i++) parts.push(pageSig(pages[i]));
+    return lo + '@' + parts.join(',');
+  }
+
+  var lastBandKey = '', lastBandGeo = '', lastBandArea = null, bandTimer = 0;
+
+  function scheduleBands(ms) {
+    clearTimeout(bandTimer);
+    bandTimer = setTimeout(function () {
+      bandTimer = 0;
+      if (pointersDown > 0) {
+        scheduleBands(ms); // đang viết: đợi nhấc bút
+        return;
+      }
+      try {
+        sendBands(lastBandArea, true);
+      } catch (e) {
+        console.error('[MinNoteProjector] dải trang liền mạch lỗi:', e);
+      }
+    }, ms);
+  }
+
+  function clearBands() {
+    clearTimeout(bandTimer);
+    bandTimer = 0;
+    if (lastBandKey !== 'none') post({ type: 'PROJECTOR_BANDS', top: null, bottom: null });
+    lastBandKey = 'none';
+    lastBandGeo = '';
+  }
+
+  /**
+   * TV hẹp hơn vùng viết ⇒ gửi host ảnh phần trang thật ngay trên / dưới vùng chiếu để trang trên TV liền mạch.
+   * Cuộn / thu phóng ⇒ vẽ lại ngay; chỉ nội dung đổi ⇒ vẽ lại khi ngừng tay. force: vẽ lại dù dấu không đổi.
+   * Không có engine / không cần dải ⇒ báo host bỏ dải (về màu giấy trơn).
+   */
+  function sendBands(area, force) {
+    if (!projectorOn || !hasHost) return;
+    lastBandArea = area;
+    var b = liveBoard();
+    var ext = area ? bandExtent(area.w, area.h) : 0;
+    if (!b || !ext || typeof b.mnPaintPage !== 'function' || !(b.mnPageW > 0) || !(b.zoom > 0) || !b.doc.pages.length) {
+      clearBands();
+      return;
+    }
+    var g = pageGeometry(b);
+    var geo = bandGeoKey(b, area, ext);
+    var key = geo + '#' + bandContentKey(b, g, area, ext);
+    if (!force && key === lastBandKey) return;
+    if (!force && geo === lastBandGeo) {
+      scheduleBands(BAND_IDLE_MS);
+      return;
+    }
+    var moved = geo !== lastBandGeo;
+    lastBandGeo = geo;
+    lastBandKey = key;
+    var q = Math.min(2, BAND_MAX_PX / area.w);
+    var paper = paperColor();
+    try {
+      post({
+        type: 'PROJECTOR_BANDS',
+        top: paintBand(b, g, area, area.y - ext, ext, q, paper),
+        bottom: paintBand(b, g, area, area.y + area.h, ext, q, paper),
+        ext: ext,
+        w: area.w
+      });
+    } catch (e) {
+      console.error('[MinNoteProjector] vẽ dải trang liền mạch lỗi:', e);
+      clearBands();
+      return;
+    }
+    if (moved) scheduleBands(BAND_SETTLE_MS);
+  }
+
   /** Phần tử trên cùng tại (x,y), luôn bỏ qua Webcam PiP (vì giáo viên cố ý đặt trên bảng) và tùy chọn bỏ qua khung chọn quay màn hình. */
   function topElementAt(x, y, ignoreRecUi) {
     if (typeof document.elementsFromPoint === 'function') {
@@ -163,14 +431,23 @@
   /**
    * Thanh công cụ nổi tại (x,y): tổ tiên MỎNG ngoài cùng (≤ MAX_BAR theo một chiều) có chứa nút bấm.
    * Ví dụ thanh bút: BUTTON.tb › … › ASIDE.tools-bar (chọn) › DIV.float-layer (phủ cả bảng, bỏ qua).
+   * Trả về khung đã nới thêm phần bóng đổ (top/bottom/left/right) + cỡ thật của thanh (width/height).
    */
   function overlayAt(x, y, board, ignoreRecUi) {
-    var chain = overlayChain(x, y, board, ignoreRecUi), best = null;
+    var chain = overlayChain(x, y, board, ignoreRecUi), best = null, bestEl = null;
     for (var i = 0; i < chain.length; i++) {
       var r = chain[i].getBoundingClientRect();
-      if (Math.min(r.width, r.height) <= MAX_BAR && (chain[i].matches(BUTTONISH) || chain[i].querySelector(BUTTONISH))) best = r;
+      if (Math.min(r.width, r.height) <= MAX_BAR && (chain[i].matches(BUTTONISH) || chain[i].querySelector(BUTTONISH))) {
+        best = r;
+        bestEl = chain[i];
+      }
     }
-    return best;
+    if (!best) return null;
+    var s = shadowReach(getComputedStyle(bestEl).boxShadow);
+    return {
+      top: best.top - s.top, bottom: best.bottom + s.bottom, left: best.left - s.left, right: best.right + s.right,
+      width: best.width, height: best.height
+    };
   }
 
   /** Có menu / bảng công cụ / hộp thoại (có nền) đang đè lên vùng viết không. */
@@ -214,20 +491,30 @@
     return { x: Math.round(l), y: Math.round(t), w: Math.round(r - l), h: Math.round(b - t) };
   }
 
-  /** {area, frozen}: frozen = có lớp phủ đè vùng viết ⇒ TV / Live / Chỉ Note giữ ảnh chụp sạch, không lộ menu. */
+  /**
+   * {area, frozen, paper}: frozen = có lớp phủ đè vùng viết ⇒ TV / Live / Chỉ Note giữ ảnh chụp sạch, không lộ menu;
+   * paper = màu giấy (#rrggbb) để tô dải viền hai bên, null ⇒ host tự lấy mẫu.
+   */
   function measure() {
-    var base = rawArea || fallbackBoardArea();
-    if (!base) return { area: null, frozen: false };
+    var base = null, paper = null;
+    try {
+      base = paperArea();
+      paper = paperColor();
+    } catch (e) {
+      console.error('[MinNoteProjector] đo trang giấy lỗi:', e);
+    }
+    base = base || rawArea || fallbackBoardArea();
+    if (!base) return { area: null, frozen: false, paper: paper };
     var board = document.querySelector('main.board');
-    if (!board) return { area: base, frozen: false };
+    if (!board) return { area: base, frozen: false, paper: paper };
     if (hasBlockingOverlay(base, board)) {
       // Bảng công cụ để mở mà vẫn viết lên phần trống của trang ⇒ chiếu trực tiếp để HS thấy nét đang viết
-      if (!liveOverride) return { area: lastClean || base, frozen: true };
+      if (!liveOverride) return { area: lastClean || base, frozen: true, paper: paper };
     } else {
       liveOverride = false;
     }
     lastClean = trimOverlays(base, board);
-    return { area: lastClean, frozen: false };
+    return { area: lastClean, frozen: false, paper: paper };
   }
 
   // Đang viết (giữ chuột/bút/ngón tay) thì không dò: elementFromPoint ép trình duyệt tính lại bố cục giữa nét bút
@@ -253,17 +540,34 @@
       m = measure();
     } catch (e) {
       console.error('[MinNoteProjector] dò lớp phủ lỗi:', e);
-      m = { area: rawArea || fallbackBoardArea(), frozen: false };
+      m = { area: rawArea || fallbackBoardArea(), frozen: false, paper: null };
     }
     sendRecFreeze(m.frozen);
     if (projectorOn || liveStageOn) {
       var key = JSON.stringify(m);
       if (key !== lastSent) {
         lastSent = key;
-        post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: m.frozen });
+        post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: m.frozen, paper: m.paper });
       }
     }
+    try {
+      sendBands(m.area);
+    } catch (e) {
+      console.error('[MinNoteProjector] dải nền giấy lỗi:', e);
+    }
   }
+
+  // Cuộn / thu phóng / đổi cỡ cửa sổ làm phần trang thấy được đổi ⇒ đo lại ngay khi người dùng dừng tay
+  var VIEW_SETTLE_MS = 120;
+  var viewTimer = 0;
+  function onViewChange() {
+    if (!(projectorOn || liveStageOn)) return;
+    clearTimeout(viewTimer);
+    viewTimer = setTimeout(sendArea, VIEW_SETTLE_MS);
+  }
+  document.addEventListener('scroll', onViewChange, { capture: true, passive: true });
+  window.addEventListener('wheel', onViewChange, { capture: true, passive: true });
+  window.addEventListener('resize', onViewChange);
 
   /** Chụp vùng viết khi bảng còn sạch, NGAY TRƯỚC khi menu/bảng công cụ kịp hiện (lúc nhấn chuột / phím tắt). */
   function snapshot(freeze) {
@@ -282,7 +586,7 @@
     lastSnapMs = now;
     if (projectorOn || liveStageOn) {
       var key = JSON.stringify(m);
-      if (key !== lastSent) post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: false });
+      if (key !== lastSent) post({ type: 'PROJECTOR_SET_AREA', area: m.area, frozen: false, paper: m.paper });
       post({ type: 'PROJECTOR_SNAPSHOT', freeze: !!freeze });
       lastSent = freeze ? '' : key; // host vừa đóng băng ⇒ lần đo sau luôn gửi trạng thái mới
     }
@@ -334,6 +638,10 @@
       post({ type: 'PROJECTOR_SET_ON', on: projectorOn });
       syncPolling();
       lastSent = '';
+      lastBandKey = '';
+      lastBandGeo = '';
+      clearTimeout(bandTimer);
+      bandTimer = 0;
       lastClean = null;
       lastSnapMs = 0;
       liveOverride = false;

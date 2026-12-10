@@ -88,11 +88,37 @@ Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 60), tvModes) == null, 
 Check(DisplayTopologyService.PickSmoothMode((3840, 2160, 30), new[] { (3840, 2160, 30), (1024, 768, 60) }) == null, "không có chế độ cùng tỉ lệ -> null");
 Check(DisplayTopologyService.PickSmoothMode((2560, 1080, 30), new[] { (2560, 1080, 60), (1920, 1080, 60) }) == (2560, 1080, 60), "màn siêu rộng giữ tỉ lệ 21:9");
 
-// ShowsSnapshot: menu đè vùng viết ⇒ TV giữ ảnh sạch; chưa có ảnh / không có vùng viết ⇒ không đóng băng
-Check(ProjectorController.ShowsSnapshot(true, true, true), "đóng băng khi có ảnh sạch");
-Check(!ProjectorController.ShowsSnapshot(true, false, true), "chưa có ảnh -> chiếu trực tiếp");
-Check(!ProjectorController.ShowsSnapshot(false, true, true), "hết lớp phủ -> chiếu trực tiếp");
-Check(!ProjectorController.ShowsSnapshot(true, true, false), "không có vùng viết -> không đóng băng");
+// Decide: TV hiện gì — không bao giờ chiếu trực tiếp khi menu/Thư viện đang đè vùng viết
+Check(ProjectorController.Decide(false, false, false, true) == ProjectorContent.Live, "bảng sạch -> chiếu trực tiếp");
+Check(ProjectorController.Decide(false, true, true, true) == ProjectorContent.Still, "menu đè + có ảnh sạch -> giữ ảnh sạch");
+Check(ProjectorController.Decide(false, true, false, true) == ProjectorContent.Blank, "menu đè + chưa có ảnh (mở app vào Thư viện) -> màn đen, không lộ giao diện");
+Check(ProjectorController.Decide(false, false, true, false) == ProjectorContent.Blank, "không có vùng viết -> màn đen");
+Check(ProjectorController.Decide(true, false, true, true) == ProjectorContent.Blank, "Màn đen thắng mọi trạng thái");
+
+// Bảng "Màn hình phụ": góc dưới-phải vùng làm việc; né TV giả lập; tỉ lệ TV hợp lý
+var work = new System.Windows.Rect(0, 0, 1920, 1040);
+var panel = new System.Windows.Size(340, 300);
+Check(PresenterMonitor.PlacePanel(work, panel, null, 16) == new System.Windows.Point(1564, 724), "mặc định góc dưới-phải");
+Check(PresenterMonitor.PlacePanel(work, panel, new System.Windows.Rect(1920, 0, 1920, 1080), 16) == new System.Windows.Point(1564, 724), "TV thật ở màn khác -> vẫn dưới-phải");
+Check(PresenterMonitor.PlacePanel(work, panel, new System.Windows.Rect(960, 540, 960, 540), 16) == new System.Windows.Point(16, 724), "TV giả lập đè góc phải -> sang dưới-trái");
+Check(PresenterMonitor.ScreenHeight(314, 16.0 / 9.0) == 177, "khung xem trước 16:9");
+Check(PresenterMonitor.ClampAspect(double.NaN) == 16.0 / 9.0 && PresenterMonitor.ClampAspect(10) == 2.4, "tỉ lệ lỗi / siêu rộng được kẹp");
+
+// Dải trang liền mạch trên/dưới: vùng viết 1126×595 px CSS lên TV 960×600 (FitRect ⇒ hình 960×507 tại y=46), ảnh dải 125 px CSS
+static bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
+var fit = ProjectorController.FitRect(1126, 595, 960, 600);
+Check(fit == (0, 46, 960, 507), "FitRect vùng 1126x595 lên TV 960x600");
+var (bt, btv, bb, bbv) = ProjectorBands.Layout(0, 46, 960, 507, 600, 1126, 125);
+double full = 125.0 * 960 / 1126;
+Check(bt == new System.Windows.Rect(0, 0, 960, 46) && bb == new System.Windows.Rect(0, 553, 960, 47), "hai dải phủ kín phần trống trên/dưới, khít mép hình");
+Check(Near(btv.Bottom, 1) && Near(btv.Height, 46 / full) && Near(bbv.Top, 0) && Near(bbv.Height, 47 / full), "dải trên lấy đáy ảnh, dải dưới lấy đỉnh ảnh (sát vùng viết)");
+var (gt, gtv, _, _) = ProjectorBands.Layout(0, 200, 960, 200, 600, 1126, 125);
+Check(Near(gt.Top, 200 - full) && Near(gt.Height, full) && gtv == new System.Windows.Rect(0, 0, 1, 1), "khoảng trống cao hơn ảnh dải -> dùng cả ảnh, phần thừa để màu giấy");
+var (st, _, sb, _) = ProjectorBands.Layout(100, 0, 760, 600, 600, 900, 0);
+Check(st.IsEmpty && sb.IsEmpty, "TV rộng hơn vùng viết (dải hai bên) / không có ảnh -> không vẽ dải");
+var (zt, _, zb, _) = ProjectorBands.Layout(0, 46, 0, 507, 600, 1126, 125);
+Check(zt.IsEmpty && zb.IsEmpty, "số đo hỏng -> không vẽ dải");
+Check(ProjectorBands.Decode("data:image/jpeg;base64,AAAA", _ => { }) == null && ProjectorBands.Decode("data:image/png;base64,@@@", _ => { }) == null && ProjectorBands.Decode(null, _ => { }) == null, "ảnh dải sai định dạng / hỏng -> null");
 
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails == 0 ? 0 : 1;

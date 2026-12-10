@@ -1105,8 +1105,15 @@ namespace MinNote
                     return;
                 }
                 string json = e.WebMessageAsJson;
-                string safeLog = RedactSensitive(json);
-                Log($"[WebMessage] {(safeLog.Length > 300 ? safeLog.Substring(0, 300) + "...(truncated)" : safeLog)}");
+                if (json.Length > LargeWebMessageChars)
+                {
+                    Log($"[WebMessage] (gói lớn {json.Length} ký tự, không ghi nội dung)"); // vd. ảnh dải trang liền mạch của máy chiếu
+                }
+                else
+                {
+                    string safeLog = RedactSensitive(json);
+                    Log($"[WebMessage] {(safeLog.Length > 300 ? safeLog.Substring(0, 300) + "...(truncated)" : safeLog)}");
+                }
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
                 if (root.TryGetProperty("type", out var typeElem))
@@ -1146,7 +1153,7 @@ namespace MinNote
                     {
                         Close();
                     }
-                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "LIVE_STAGE_SET_ON")
+                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "PROJECTOR_BANDS" || msgType == "LIVE_STAGE_SET_ON")
                     {
                         HandleProjectorMessage(msgType, root);
                     }
@@ -3197,10 +3204,44 @@ namespace MinNote
                 _liveStage?.Snapshot(freeze);
                 return;
             }
+            if (msgType == "PROJECTOR_BANDS")
+            {
+                _projector.SetBands(TryReadProjectorBands(root));
+                return;
+            }
             var area = TryReadProjectorArea(root);
             bool isFrozen = Flag(root, "frozen");
-            _projector.SetArea(area, isFrozen);
+            _projector.SetArea(area, isFrozen, TryReadPaperColor(root));
             _liveStage?.SetArea(area, isFrozen);
+        }
+
+        private const int LargeWebMessageChars = 64 * 1024;
+
+        /// <summary>
+        /// Ảnh phần trang thật ngay trên/dưới vùng viết ({top, bottom: data URL PNG | null, ext, w: px CSS}).
+        /// Thiếu / sai số đo ⇒ null (TV về dải màu giấy trơn).
+        /// </summary>
+        private ProjectorBands? TryReadProjectorBands(JsonElement root)
+        {
+            const double MaxCssPx = 100_000;
+            static double Num(JsonElement o, string k) =>
+                o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetDouble(out double d) && double.IsFinite(d) ? d : double.NaN;
+            static string? Str(JsonElement o, string k) =>
+                o.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            double ext = Num(root, "ext"), w = Num(root, "w");
+            if (!(ext > 0) || !(w >= 1) || ext > MaxCssPx || w > MaxCssPx) return null;
+            var top = ProjectorBands.Decode(Str(root, "top"), Log);
+            var bottom = ProjectorBands.Decode(Str(root, "bottom"), Log);
+            return top == null && bottom == null ? null : new ProjectorBands(top, bottom, ext, w);
+        }
+
+        /// <summary>Màu giấy "#rrggbb" do trang web báo (đã chuẩn hoá ở minnote-projector.js); sai định dạng ⇒ null.</summary>
+        private static System.Windows.Media.Color? TryReadPaperColor(JsonElement root)
+        {
+            string s = root.TryGetProperty("paper", out var p) && p.ValueKind == JsonValueKind.String ? p.GetString() ?? "" : "";
+            if (s.Length != 7 || s[0] != '#' || !uint.TryParse(s.AsSpan(1), System.Globalization.NumberStyles.HexNumber, null, out uint rgb))
+                return null;
+            return System.Windows.Media.Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
         }
 
         private static Rect? TryReadProjectorArea(JsonElement root)

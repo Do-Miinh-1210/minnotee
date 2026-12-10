@@ -18,7 +18,7 @@
 /* MinNote Mobile PWA Offline Service Worker (Web/PWA only; inert on Windows WPF & Capacitor native) */
 'use strict';
 
-const CACHE_VERSION = '0.1.0.14';
+const CACHE_VERSION = '0.1.0.15';
 const CACHE_NAME = 'minnote-mobile-pwa-v' + CACHE_VERSION;
 const CORE_SHELL = [
   './',

@@ -31,9 +31,13 @@ using MinNote.Services;
 
 namespace MinNote.Views
 {
+    /// <summary>TV đang hiện gì: hình trực tiếp, ảnh sạch đóng băng (menu đè vùng viết) hay màn đen.</summary>
+    public enum ProjectorContent { Live, Still, Blank }
+
     /// <summary>
-    /// Màn hình trình chiếu kiểu PowerPoint: khi máy nối TV/máy chiếu ở chế độ Mở rộng, MinNote mở một cửa sổ
-    /// toàn màn hình trên TV chỉ chiếu đúng vùng trang viết (không thanh công cụ), còn màn hình máy giữ giao diện đầy đủ.
+    /// Màn hình trình chiếu kiểu PowerPoint: khi máy nối TV/máy chiếu ở chế độ Mở rộng, MinNote hiện bảng "Màn hình phụ"
+    /// (xem trước + xác nhận) trên máy; bấm Bắt đầu chiếu thì mở cửa sổ toàn màn hình trên TV chỉ chiếu đúng phần trang giấy
+    /// (không thanh công cụ, không nền bàn), còn màn hình máy giữ giao diện đầy đủ.
     /// Hình được DWM sao chép trực tiếp bằng GPU (DwmRegisterThumbnail) nên nét vẽ hiện tức thì, không tốn CPU.
     /// Web (bundle) gọi <c>platform.projector.setOn(bool)</c> và <c>setArea({x,y,w,h})</c> (px CSS của trang).
     /// </summary>
@@ -166,6 +170,15 @@ namespace MinNote.Views
         private System.Windows.Controls.Image? _snapImage;
         private bool _duplicatePromptShown;
         private bool _disposed;
+        private PresenterMonitor? _panel;        // bảng "Màn hình phụ" trên máy: xem trước + xác nhận chiếu
+        private MonitorBounds? _target;          // TV/máy chiếu đang nối (null = chưa có)
+        private bool _presenting;                // người dùng đã bấm Bắt đầu chiếu
+        private bool _blackout;                  // Màn đen (như phím B của PowerPoint)
+        private bool _dismissed;                 // bấm "Để sau": không hỏi lại tới khi nối TV lại / bật lại nút TV
+        private Color? _paper;                   // màu giấy do trang web báo (đúng màu engine tô trang)
+        private Brush _bgBrush = Brushes.Black;  // màu hai dải viền khi tỉ lệ vùng viết ≠ tỉ lệ TV
+        private ProjectorBands? _bands;          // phần trang thật ngay trên/dưới vùng viết (trang liền mạch trên TV)
+        private BandPainter? _tvBands;
 
         public ProjectorController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log, Action<string>? notify = null)
         {
@@ -188,6 +201,7 @@ namespace MinNote.Views
         {
             if (_disposed) return;
             _pageOnly = on;
+            if (on) _dismissed = false; // bật lại nút TV ⇒ hỏi lại
             _log($"[Projector] setOn={on}");
             Refresh();
         }
@@ -195,12 +209,27 @@ namespace MinNote.Views
         /// <summary>
         /// Vùng trang viết theo px CSS (= DIP của WebView vì ZoomFactor luôn = 1); null ⇒ TV để màn đen.
         /// frozen ⇒ đang có menu/bảng công cụ đè lên vùng viết: TV giữ ảnh chụp sạch gần nhất.
+        /// paper ⇒ màu giấy để tô hai dải viền (null ⇒ tự lấy mẫu điểm ảnh sát mép vùng viết).
         /// </summary>
-        public void SetArea(Rect? areaCss, bool frozen = false)
+        public void SetArea(Rect? areaCss, bool frozen = false, Color? paper = null)
         {
             if (_disposed) return;
             _areaCss = areaCss is { Width: >= 1, Height: >= 1 } ? areaCss : null;
             _frozen = frozen;
+            if (paper is Color p && p != _paper)
+            {
+                _paper = p;
+                SetBackground((uint)(p.R | (p.G << 8) | (p.B << 16)));
+            }
+            else if (paper == null) _paper = null;
+            UpdateThumbnail();
+        }
+
+        /// <summary>Ảnh phần trang thật (nền + nội dung) ngay trên/dưới vùng viết (null ⇒ hai dải về màu giấy trơn).</summary>
+        public void SetBands(ProjectorBands? bands)
+        {
+            if (_disposed) return;
+            _bands = bands;
             UpdateThumbnail();
         }
 
@@ -210,8 +239,9 @@ namespace MinNote.Views
         /// </summary>
         public void Snapshot(bool freeze)
         {
-            if (_disposed || _win == null || _snapImage == null || !TryGetSourceRect(out RECT rel)) return;
+            if (_disposed || (_win == null && _panel?.IsShown != true) || !TryGetSourceRect(out RECT rel)) return;
             if (!GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr)) return;
+            // Bảng "Màn hình phụ" đặt WDA_EXCLUDEFROMCAPTURE nên không lọt vào ảnh chụp dù nằm đè vùng viết
             var shot = CaptureScreen(wr.Left + rel.Left, wr.Top + rel.Top, rel.Right - rel.Left, rel.Bottom - rel.Top);
             if (shot == null)
             {
@@ -219,7 +249,7 @@ namespace MinNote.Views
                 return;
             }
             _snapshot = shot;
-            _snapImage.Source = shot;
+            if (_snapImage != null) _snapImage.Source = shot;
             if (freeze) _frozen = true;
             UpdateThumbnail();
         }
@@ -251,8 +281,15 @@ namespace MinNote.Views
             }
         }
 
-        /// <summary>Thuần logic: TV hiện ảnh đóng băng thay cho hình trực tiếp khi nào.</summary>
-        public static bool ShowsSnapshot(bool frozen, bool hasSnapshot, bool hasArea) => frozen && hasSnapshot && hasArea;
+        /// <summary>
+        /// Thuần logic: TV hiện gì. Menu/bảng công cụ đè vùng viết mà chưa có ảnh sạch (vd. mở app thẳng vào Thư viện)
+        /// ⇒ màn đen, tuyệt đối không chiếu trực tiếp để khỏi lộ giao diện điều khiển lên TV.
+        /// </summary>
+        public static ProjectorContent Decide(bool blackout, bool frozen, bool hasSnapshot, bool hasArea) =>
+            blackout || !hasArea ? ProjectorContent.Blank
+            : !frozen ? ProjectorContent.Live
+            : hasSnapshot ? ProjectorContent.Still
+            : ProjectorContent.Blank;
 
         /// <summary>Thuần logic: đặt nguồn (sw×sh) vừa khít khung (dw×dh), giữ tỉ lệ, căn giữa (viền đen hai bên).</summary>
         public static (int X, int Y, int W, int H) FitRect(int sw, int sh, int dw, int dh)
@@ -298,7 +335,7 @@ namespace MinNote.Views
         private void Refresh()
         {
             if (_disposed) return;
-            if (!_pageOnly) { CloseWindow(); RestoreTvMode(); return; }
+            if (!_pageOnly) { EndSession(); RestoreTvMode(); return; }
 
             IntPtr ownerHwnd = new WindowInteropHelper(_owner).Handle;
             if (ownerHwnd == IntPtr.Zero) return;
@@ -315,12 +352,63 @@ namespace MinNote.Views
 #endif
             if (target == null)
             {
-                CloseWindow();
+                EndSession(); // rút TV ⇒ lần nối sau hỏi lại
                 MaybeOfferExtend();
                 return;
             }
-            ShowOn(target, ownerHwnd);
+            _target = target;
+            if (_presenting) ShowOn(target, ownerHwnd);
+            else CloseWindow(); // chưa xác nhận ⇒ TV vẫn là màn hình thường
+            if (_dismissed) _panel?.Hide();
+            else ShowPanel(target);
             UpdateThumbnail();
+        }
+
+        /// <summary>Không còn TV / tắt nút TV: đóng màn hình chiếu và bảng màn hình phụ, xoá trạng thái phiên chiếu.</summary>
+        private void EndSession()
+        {
+            CloseWindow();
+            _panel?.Hide();
+            _target = null;
+            _presenting = false;
+            _blackout = false;
+            _dismissed = false;
+        }
+
+        private void ShowPanel(MonitorBounds tv)
+        {
+            if (_panel == null)
+            {
+                _panel = new PresenterMonitor(_owner, _log);
+                _panel.StartRequested += () => SetPresenting(true);
+                _panel.StopRequested += () => SetPresenting(false);
+                _panel.BlackoutToggled += () =>
+                {
+                    _blackout = !_blackout;
+                    _log($"[Projector] Màn đen = {_blackout}");
+                    if (_target != null) ShowPanel(_target);
+                    UpdateThumbnail();
+                };
+                _panel.Dismissed += () =>
+                {
+                    _dismissed = true;
+                    _log("[Projector] Để sau: không chiếu, TV dùng như màn hình thường");
+                    _panel?.Hide();
+                };
+            }
+            var mode = DisplayTopologyService.GetDisplayMode(tv.Handle);
+            string label = $"TV / máy chiếu · {tv.Width}×{tv.Height}" + (mode is { Hz: > 1 } m ? $" · {m.Hz} Hz" : "");
+            _panel.Show(_presenting, _blackout, label, (double)tv.Width / Math.Max(1, tv.Height), new Int32Rect(tv.Left, tv.Top, tv.Width, tv.Height));
+        }
+
+        private void SetPresenting(bool on)
+        {
+            if (_disposed || _presenting == on) return;
+            _presenting = on;
+            _blackout = false;
+            _log($"[Projector] {(on ? "Bắt đầu chiếu" : "Dừng chiếu")}");
+            if (!on) { CloseWindow(); RestoreTvMode(); }
+            Refresh();
         }
 
         private void ShowOn(MonitorBounds mon, IntPtr ownerHwnd)
@@ -339,7 +427,7 @@ namespace MinNote.Views
                 Title = "MinNote — Màn hình trình chiếu",
                 WindowStyle = WindowStyle.None,
                 ResizeMode = ResizeMode.NoResize,
-                Background = Brushes.Black,
+                Background = _bgBrush, // màu giấy đã biết từ lúc xem trước ⇒ không chớp viền đen khi vừa mở
                 ShowInTaskbar = false,
                 ShowActivated = false,
                 Topmost = true,
@@ -371,9 +459,13 @@ namespace MinNote.Views
             };
             win.SizeChanged += (_, _) => UpdateThumbnail();
             // Ảnh đóng băng (vẽ dưới hình DWM; chỉ hiện khi hình DWM tạm ẩn). Uniform = cùng cách căn như FitRect.
-            _snapImage = new System.Windows.Controls.Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed };
+            _snapImage = new System.Windows.Controls.Image { Stretch = Stretch.Uniform, Visibility = Visibility.Collapsed, Source = _snapshot };
             RenderOptions.SetBitmapScalingMode(_snapImage, BitmapScalingMode.HighQuality);
-            win.Content = _snapImage;
+            _tvBands = new BandPainter();
+            var layers = new System.Windows.Controls.Grid();
+            layers.Children.Add(_tvBands.Surface); // hai dải trang liền mạch nằm ngoài khung hình, dưới ảnh đóng băng
+            layers.Children.Add(_snapImage);
+            win.Content = layers;
             _monitor = mon.Handle;
             _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height);
             win.Show();
@@ -392,7 +484,6 @@ namespace MinNote.Views
             if (GetWindowRect(_winHwnd, out RECT got))
                 _log($"[Projector] Cửa sổ chiếu thực tế ({got.Left},{got.Top})-({got.Right},{got.Bottom})");
             _cursor = new ProjectorCursorOverlay(win);
-            _bgColor = CLR_INVALID;
             _nextSampleMs = 0;
             _cursorTimer.Start();
             var mode = DisplayTopologyService.GetDisplayMode(mon.Handle);
@@ -404,9 +495,34 @@ namespace MinNote.Views
             }
         }
 
+        private ProjectorContent CurrentContent() => Decide(_blackout, _frozen, _snapshot != null, _srcRel != null);
+
+        /// <summary>Cập nhật hình trên TV và khung xem trước của bảng "Màn hình phụ" theo cùng một trạng thái.</summary>
         private void UpdateThumbnail()
         {
-            if (_disposed || _thumb == IntPtr.Zero || _winHwnd == IntPtr.Zero) return;
+            if (_disposed) return;
+            if (TryGetSourceRect(out RECT src))
+            {
+                if (_srcRel is not RECT old || !SameRect(old, src))
+                    _nextSampleMs = 0; // bảng hiện lại / đổi trang / đổi cỡ ⇒ lấy lại màu giấy khi rảnh
+                _srcRel = src;
+            }
+            else
+            {
+                _srcRel = null; // bảng viết đang ẩn (Thư viện, Sơ đồ tư duy toàn màn hình…) ⇒ màn đen
+            }
+            var content = CurrentContent();
+            ApplyToTv(content);
+            if (_panel?.IsShown == true)
+            {
+                Int32Rect? rel = _srcRel is RECT r ? new Int32Rect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
+                _panel.Mirror(rel, content, _bgBrush, _snapshot, _bands);
+            }
+        }
+
+        private void ApplyToTv(ProjectorContent content)
+        {
+            if (_win == null || _thumb == IntPtr.Zero || _winHwnd == IntPtr.Zero) return;
             if (!GetClientRect(_winHwnd, out RECT client)) return;
             int cw = client.Right - client.Left;
             int ch = client.Bottom - client.Top;
@@ -415,33 +531,30 @@ namespace MinNote.Views
             {
                 dwFlags = DWM_TNP_RECTDESTINATION | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
                 opacity = 255,
-                fVisible = true,
-                fSourceClientAreaOnly = false
+                fVisible = content == ProjectorContent.Live,
+                fSourceClientAreaOnly = false,
+                rcDestination = new RECT(0, 0, cw, ch)
             };
-
-            if (TryGetSourceRect(out RECT src))
+            if (_srcRel is RECT src)
             {
                 props.dwFlags |= DWM_TNP_RECTSOURCE;
                 props.rcSource = src;
                 var (x, y, w, h) = FitRect(src.Right - src.Left, src.Bottom - src.Top, cw, ch);
                 props.rcDestination = new RECT(x, y, x + w, y + h);
-                if (_srcRel is not RECT old || old.Left != src.Left || old.Top != src.Top || old.Right != src.Right || old.Bottom != src.Bottom)
-                    _nextSampleMs = 0; // bảng hiện lại / đổi trang / đổi cỡ ⇒ lấy lại màu giấy khi rảnh
-                _srcRel = src;
-            }
-            else
-            {
-                // Bảng viết đang ẩn (Thư viện, Sơ đồ tư duy toàn màn hình…) ⇒ TV để màn đen, KHÔNG lộ giao diện điều khiển
-                props.fVisible = false;
-                props.rcDestination = new RECT(0, 0, cw, ch);
-                _srcRel = null;
-                SetBackground(0x000000);
             }
             _destClient = props.rcDestination;
-
-            bool still = ShowsSnapshot(_frozen, _snapshot != null, _srcRel != null);
-            if (still) props.fVisible = false;
-            if (_snapImage != null) _snapImage.Visibility = still ? Visibility.Visible : Visibility.Collapsed;
+            if (_snapImage != null) _snapImage.Visibility = content == ProjectorContent.Still ? Visibility.Visible : Visibility.Collapsed;
+            // Màn đen / bảng bị che ⇒ đen hẳn; còn lại hai dải là phần trang thật ngay trên/dưới (hoặc màu giấy) để trang liền một khối trên TV
+            _win.Background = content == ProjectorContent.Blank ? Brushes.Black : _bgBrush;
+            if (_tvBands != null)
+            {
+                // Toạ độ DWM là px vật lý của TV; Canvas dùng DIP của cửa sổ TV (TV có thể khác DPI với máy)
+                double sx = _win.ActualWidth > 0 ? cw / _win.ActualWidth : 1.0;
+                double sy = _win.ActualHeight > 0 ? ch / _win.ActualHeight : 1.0;
+                RECT d = props.rcDestination;
+                var dest = new Rect(d.Left / sx, d.Top / sy, (d.Right - d.Left) / sx, (d.Bottom - d.Top) / sy);
+                _tvBands.Place(dest, ch / sy, _bands, content != ProjectorContent.Blank && _srcRel != null);
+            }
 
             int hr = DwmUpdateThumbnailProperties(_thumb, ref props);
             if (hr != 0) _log($"[Projector] DwmUpdateThumbnailProperties lỗi 0x{hr:X8}");
@@ -522,8 +635,7 @@ namespace MinNote.Views
         {
             if (_disposed || _cursor == null || _winHwnd == IntPtr.Zero) return;
             EnforceBounds();
-            bool still = ShowsSnapshot(_frozen, _snapshot != null, _srcRel != null);
-            if (still || _srcRel is not RECT rel || !GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr))
+            if (CurrentContent() != ProjectorContent.Live || _srcRel is not RECT rel || !GetWindowRect(new WindowInteropHelper(_owner).Handle, out RECT wr))
             {
                 _cursor.Hide();
                 return;
@@ -535,8 +647,8 @@ namespace MinNote.Views
                 _destClient.Right - _destClient.Left, _destClient.Bottom - _destClient.Top);
             _cursor.Track(src, dest);
 
-            // Chỉ đọc màu giấy khi KHÔNG đang viết (giữ chuột/bút) để nét bút không bị khựng
-            if (Environment.TickCount64 >= _nextSampleMs && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
+            // Trang web đã báo màu giấy ⇒ khỏi đọc điểm ảnh. Chỉ đọc khi KHÔNG đang viết (giữ chuột/bút) để nét bút không khựng
+            if (_paper == null && Environment.TickCount64 >= _nextSampleMs && (GetAsyncKeyState(VK_LBUTTON) & 0x8000) == 0)
             {
                 _nextSampleMs = Environment.TickCount64 + BackgroundEveryMs;
                 SampleBackgroundAsync(src);
@@ -581,7 +693,7 @@ namespace MinNote.Views
                     _log($"[Projector] Lấy màu giấy lỗi: {t.Exception?.GetBaseException().Message}");
                     return;
                 }
-                if (t.Result != CLR_INVALID && _srcRel != null) SetBackground(t.Result);
+                if (t.Result != CLR_INVALID && _srcRel != null && _paper == null) SetBackground(t.Result);
             }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
@@ -594,14 +706,16 @@ namespace MinNote.Views
                 .DefaultIfEmpty(CLR_INVALID)
                 .First();
 
+        /// <summary>Đổi màu hai dải viền (COLORREF 0x00BBGGRR); áp ngay lên TV và khung xem trước.</summary>
         private void SetBackground(uint colorRef)
         {
-            if (_win == null || colorRef == _bgColor) return;
+            if (colorRef == _bgColor) return;
             _bgColor = colorRef;
             _log($"[Projector] Màu viền = #{colorRef & 0xFF:X2}{(colorRef >> 8) & 0xFF:X2}{(colorRef >> 16) & 0xFF:X2}");
             var brush = new SolidColorBrush(Color.FromRgb((byte)(colorRef & 0xFF), (byte)((colorRef >> 8) & 0xFF), (byte)((colorRef >> 16) & 0xFF)));
             brush.Freeze();
-            _win.Background = brush;
+            _bgBrush = brush;
+            if (_win != null || _panel?.IsShown == true) UpdateThumbnail();
         }
 
         /// <summary>
@@ -647,6 +761,7 @@ namespace MinNote.Views
 
         private void CloseWindow()
         {
+            if (_win == null && _thumb == IntPtr.Zero) return; // chưa mở màn hình chiếu: giữ ảnh sạch cho khung xem trước
             _cursorTimer.Stop();
             _cursor?.Dispose();
             _cursor = null;
@@ -654,6 +769,7 @@ namespace MinNote.Views
             _frozen = false;
             _snapshot = null;
             _snapImage = null;
+            _tvBands = null;
             if (_thumb != IntPtr.Zero)
             {
                 DwmUnregisterThumbnail(_thumb);
@@ -682,6 +798,8 @@ namespace MinNote.Views
             _owner.StateChanged -= OnOwnerGeometryChanged;
             _owner.LocationChanged -= OnOwnerMoved;
             CloseWindow();
+            _panel?.Dispose();
+            _panel = null;
             RestoreTvMode();
         }
     }
