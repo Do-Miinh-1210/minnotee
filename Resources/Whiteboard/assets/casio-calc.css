@@ -213,4 +213,43 @@
   background: #d7e1cf;
   margin: 4px 0 2px;
 }
+/* Mode D: Quy tròn số gần đúng & 13-mode MENU grid refinements */
+.lcd-menu.icons .lcd-menu-items {
+  gap: 2px;
+}
+.lcd-menu.icons button {
+  min-height: 29px;
+  padding: 1px 2px;
+  font-size: 9.5px;
+  line-height: 1.06;
+}
+.lcd-menu.icons .lcd-num {
+  font-size: 10px;
+  line-height: 1.05;
+}
+.lcd-txt {
+  font-family: "Segoe UI", sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  -webkit-text-stroke: 0;
+}
+.lcd-form-row .lcd-label,
+.lcd-list-row .lcd-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.lcd-form-row .lcd-value,
+.lcd-list-row .lcd-value {
+  min-width: 0;
+  padding-left: 6px;
+  font-size: 17px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.lcd-form-row .lcd-value::-webkit-scrollbar,
+.lcd-list-row .lcd-value::-webkit-scrollbar {
+  display: none;
+}
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */
