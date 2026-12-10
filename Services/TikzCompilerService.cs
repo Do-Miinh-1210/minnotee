@@ -337,8 +337,38 @@ namespace MinNote.Services
 }
 \let\nr@orig@coord\pgfcoordinate
 \def\pgfcoordinate#1#2{\nr@orig@coord{#1}{#2}\nr@emit@pt{#1}}
+% v0.1.0.16: mọi nút chữ TikZ (node/label/quotes) ghi dòng T <at x> <at y> <tâm x> <tâm y> để app đặt nhãn đúng chỗ TeX đặt
+\gdef\nr@txt@w{0pt}
+\gdef\nr@at{0pt 0pt}
+\def\nr@emit@txt#1{%
+  \ifdim\nr@txt@w>\z@
+    \if\relax\detokenize{#1}\relax\else
+      \@ifundefined{pgf@sh@ns@#1}{}{%
+        \begingroup
+          \pgftransformreset
+          \pgfpointanchor{#1}{center}%
+          \immediate\write\nr@trace{T \nr@at\space\the\pgf@x\space\the\pgf@y}%
+        \endgroup
+      }%
+    \fi
+  \fi
+  \gdef\nr@txt@w{0pt}%
+}
+\def\nr@cap@at{{\pgfpointtransformed{\pgfpointorigin}\xdef\nr@at{\the\pgf@x\space\the\pgf@y}}}
+\def\nr@ref@nodetr{\ifx\tikz@time\pgfutil@empty\pgftransformshift{\tikz@node@at}\iftikz@fullytransformed\else\pgftransformresetnontranslations\fi\else\tikz@do@auto@anchor\tikz@timer\fi\tikz@transform}
+\ifx\tikz@node@transformations\nr@ref@nodetr
+  \def\tikz@node@transformations{\ifx\tikz@time\pgfutil@empty\pgftransformshift{\tikz@node@at}\iftikz@fullytransformed\else\pgftransformresetnontranslations\fi\else\tikz@do@auto@anchor\tikz@timer\fi\nr@cap@at\tikz@transform}
+\fi
+\let\nr@orig@figcont\tikz@fig@continue
+\def\tikz@fig@continue{%
+  {\pgfpointtransformed{\tikz@node@at}\xdef\nr@at{\the\pgf@x\space\the\pgf@y}}%
+  \xdef\nr@txt@w{\the\wd\pgfnodeparttextbox}%
+  \tikz@fig@mustbenamed
+  \nr@orig@figcont
+}
+\let\tikz@fig@continue@orig\tikz@fig@continue
 \let\nr@orig@mpnode\pgfmultipartnode
-\def\pgfmultipartnode#1#2#3#4{\nr@orig@mpnode{#1}{#2}{#3}{#4}\nr@emit@pt{#3}}
+\def\pgfmultipartnode#1#2#3#4{\nr@orig@mpnode{#1}{#2}{#3}{#4}\nr@emit@pt{#3}\nr@emit@txt{#3}}
 \let\nr@orig@alias\pgfnodealias
 \def\pgfnodealias#1#2{\nr@orig@alias{#1}{#2}\nr@emit@pt{#1}}
 \AtEndDocument{\immediate\closeout\nr@trace}

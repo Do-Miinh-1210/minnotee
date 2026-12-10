@@ -1153,7 +1153,7 @@ namespace MinNote
                     {
                         Close();
                     }
-                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "PROJECTOR_BANDS" || msgType == "LIVE_STAGE_SET_ON")
+                    else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "PROJECTOR_BANDS" || msgType == "LIVE_STAGE_SET_ON" || msgType == "LIVE_STREAM_OPEN")
                     {
                         HandleProjectorMessage(msgType, root);
                     }
@@ -3168,26 +3168,38 @@ namespace MinNote
         /// Màn hình trình chiếu (TV/máy chiếu ở chế độ Mở rộng): bundle gọi platform.projector.setOn/setArea
         /// qua minnote-projector.js. Vùng viết (px CSS) được kiểm tra hợp lệ trước khi dùng.
         /// </summary>
+        private LiveStageController EnsureLiveStage()
+        {
+            if (_liveStage != null) return _liveStage;
+            _liveStage = new LiveStageController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "info"));
+            _liveStage.StateChanged += isOpen =>
+            {
+                try
+                {
+                    string payload = JsonSerializer.Serialize(new { type = "LIVE_STAGE_STATE", open = isOpen });
+                    _ = Dispatcher.InvokeAsync(() => WvWhiteboard?.CoreWebView2?.PostWebMessageAsJson(payload));
+                }
+                catch { }
+            };
+            return _liveStage;
+        }
+
         private void HandleProjectorMessage(string msgType, JsonElement root)
         {
             static bool Flag(JsonElement r, string k) => r.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.True;
             if (msgType == "LIVE_STAGE_SET_ON")
             {
                 bool on = Flag(root, "on");
-                if (on && _liveStage == null)
-                {
-                    _liveStage = new LiveStageController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "info"));
-                    _liveStage.StateChanged += isOpen =>
-                    {
-                        try
-                        {
-                            string payload = JsonSerializer.Serialize(new { type = "LIVE_STAGE_STATE", open = isOpen });
-                            _ = Dispatcher.InvokeAsync(() => WvWhiteboard?.CoreWebView2?.PostWebMessageAsJson(payload));
-                        }
-                        catch { }
-                    };
-                }
+                if (on) EnsureLiveStage();
                 _liveStage?.SetOpen(on);
+                return;
+            }
+            if (msgType == "LIVE_STREAM_OPEN")
+            {
+                // Phát trực tiếp Facebook / YouTube: hình phát = cửa sổ Live ⇒ mở Live trước rồi mở hộp thoại phát
+                LiveStageController live = EnsureLiveStage();
+                if (!live.IsOpen) live.SetOpen(true);
+                LiveStreamDialog.ShowOrActivate(this, live, Log);
                 return;
             }
             _projector ??= new ProjectorController(this, () => WvWhiteboard, Log, msg => _ = ShowWebToastAsync(msg, "warning"));

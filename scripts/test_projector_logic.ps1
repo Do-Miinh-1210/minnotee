@@ -120,6 +120,16 @@ var (zt, _, zb, _) = ProjectorBands.Layout(0, 46, 0, 507, 600, 1126, 125);
 Check(zt.IsEmpty && zb.IsEmpty, "số đo hỏng -> không vẽ dải");
 Check(ProjectorBands.Decode("data:image/jpeg;base64,AAAA", _ => { }) == null && ProjectorBands.Decode("data:image/png;base64,@@@", _ => { }) == null && ProjectorBands.Decode(null, _ => { }) == null, "ảnh dải sai định dạng / hỏng -> null");
 
+// Live: cửa sổ khác đè vùng viết ⇒ lấy hình từ chính cửa sổ app (không lộ thứ bên ngoài)
+Check(LiveStageCapture.Overlaps(500, 300, 1500, 900, 71, 43, 1126, 583), "cửa sổ khác đè giữa vùng viết -> bị che");
+Check(!LiveStageCapture.Overlaps(1197, 0, 1920, 1200, 71, 43, 1126, 583), "cửa sổ sát mép phải vùng viết (chạm mép) -> không che");
+Check(!LiveStageCapture.Overlaps(0, 626, 1920, 680, 71, 43, 1126, 583) && !LiveStageCapture.Overlaps(800, 300, 800, 900, 71, 43, 1126, 583), "nằm dưới vùng viết / cửa sổ rộng 0 -> không che");
+Check(LiveStageCapture.Inside(71, 43, 1126, 583, 0, 0, 1920, 1200) && !LiveStageCapture.Inside(-20, 43, 1126, 583, 0, 0, 1920, 1200) && !LiveStageCapture.Inside(900, 700, 1126, 583, 0, 0, 1920, 1200), "vùng viết lọt ra ngoài màn hình -> coi như bị che");
+Check(LiveStageCapture.ClipSpan(11, 1942, 1126) == (0, 11, 1126), "cửa sổ phóng to lệch -11 px: cắt đúng chỗ trong ảnh PrintWindow");
+Check(LiveStageCapture.ClipSpan(-5, 1942, 1126) == (5, 0, 1121) && LiveStageCapture.ClipSpan(1900, 1942, 100) == (0, 1900, 42), "vùng thò ra ngoài cửa sổ app -> chỉ chép phần chung");
+Check(LiveStageCapture.ClipSpan(3000, 1942, 100) == (0, 0, 0) && LiveStageCapture.ClipSpan(0, 0, 100) == (0, 0, 0), "không có phần chung / nguồn rỗng -> không chép");
+Check(!LiveStageCapture.IsCovered(IntPtr.Zero, 0, 0, 100, 100) && !LiveStageCapture.CursorOverApp(IntPtr.Zero), "không có cửa sổ app -> không đụng tới");
+
 Console.WriteLine(fails == 0 ? "ALL PASSED" : $"{fails} FAILED");
 return fails == 0 ? 0 : 1;
 '@

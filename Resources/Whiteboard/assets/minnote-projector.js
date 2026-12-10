@@ -704,6 +704,13 @@
       setTimeout(function () { snapshot(false); }, 500);
     },
     isLiveStageOn: function () { return liveStageOn; },
+    /** Mở hộp thoại "Phát trực tiếp" (Facebook / YouTube) của ứng dụng; hình phát = cửa sổ Live nên bật Live trước. */
+    openLiveStream: function () {
+      if (!hasHost) return false;
+      if (!liveStageOn) window.__minnoteProjector.setLiveStage(true);
+      post({ type: 'LIVE_STREAM_OPEN' });
+      return true;
+    },
     onLiveStageState: function (cb) {
       if (typeof cb !== 'function') return function () {};
       liveListeners.push(cb);

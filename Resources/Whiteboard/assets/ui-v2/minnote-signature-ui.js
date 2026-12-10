@@ -803,13 +803,37 @@
             liveBtn.innerHTML = '<span>Live</span>' + (!cur ? '<kbd>Đang bật</kbd>' : '');
           }
           try {
-            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // target phải là Element: phím tắt của bảng gọi target.closest
           } catch (_) {}
         });
         if (anchorBtn && anchorBtn.parentNode === menu) {
           anchorBtn.insertAdjacentElement('afterend', liveBtn);
         } else {
           menu.appendChild(liveBtn);
+        }
+      }
+      if (!menu.querySelector('[data-mn-stream-btn]')) {
+        const liveAnchor = menu.querySelector('[data-mn-live-btn]');
+        const streamBtn = document.createElement('button');
+        streamBtn.type = 'button';
+        streamBtn.setAttribute('data-mn-stream-btn', '1');
+        streamBtn.title = 'Phát thẳng cửa sổ "MinNote — Live" lên Facebook / YouTube bằng URL máy chủ + khoá luồng (không cần OBS).';
+        streamBtn.innerHTML = '<span>Phát lên Facebook / YouTube</span>';
+        streamBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          const p = window.__minnoteProjector;
+          const ok = !!(p && typeof p.openLiveStream === 'function' && p.openLiveStream());
+          if (!ok && typeof window.showToast === 'function') {
+            window.showToast('Phát trực tiếp khả dụng trên ứng dụng MinNote Desktop (Windows).');
+          }
+          try {
+            document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); // target phải là Element: phím tắt của bảng gọi target.closest
+          } catch (_) {}
+        });
+        if (liveAnchor && liveAnchor.parentNode === menu) {
+          liveAnchor.insertAdjacentElement('afterend', streamBtn);
+        } else {
+          menu.appendChild(streamBtn);
         }
       }
     }

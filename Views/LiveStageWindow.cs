@@ -42,12 +42,6 @@ namespace MinNote.Views
         private const int DefaultHeightDip = 720;
 
         [StructLayout(LayoutKind.Sequential)]
-        private struct RECT
-        {
-            public int Left, Top, Right, Bottom;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
         private struct POINT
         {
             public int X, Y;
@@ -100,13 +94,6 @@ namespace MinNote.Views
 
         [DllImport("user32.dll")]
         private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDc);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr GetForegroundWindow();
-
-        [DllImport("user32.dll")]
-        [return: MarshalAs(UnmanagedType.Bool)]
-        private static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
         [DllImport("user32.dll")]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -175,11 +162,15 @@ namespace MinNote.Views
         private bool _hasFrame;
         private uint _bgColor = 0xFFFFFFFF;
         private long _nextBgSampleMs;
+        private LiveStageCapture? _appGrab; // lấy hình từ chính cửa sổ app khi có cửa sổ khác đè lên vùng viết
         private bool _closingFromCode;
         private bool _disposed;
 
         public bool IsOpen => _win != null;
         public event Action<bool>? StateChanged;
+
+        /// <summary>Buổi phát trực tiếp (Facebook / YouTube) đang nhận khung của cửa sổ Live; null = không phát.</summary>
+        public LiveStreamSession? Streamer { get; set; }
 
         public LiveStageController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log, Action<string>? notify = null)
         {
@@ -291,6 +282,8 @@ namespace MinNote.Views
             {
                 if (_closingFromCode) return;
                 CleanupBuffers();
+                _appGrab?.Dispose();
+                _appGrab = null;
                 _timer.Stop();
                 _win = null;
                 _winHwnd = IntPtr.Zero;
@@ -342,16 +335,18 @@ namespace MinNote.Views
             if (!TryGetScreenSourceRect(out int sx, out int sy, out int sw, out int sh)) return;
             if (sw < 32 || sh < 32) return;
 
-            // Tránh vòng lặp tự chụp chính cửa sổ Live nếu người dùng đang đưa cửa sổ Live đè lên vùng viết
-            if (_winHwnd != IntPtr.Zero && GetForegroundWindow() == _winHwnd && GetWindowRect(_winHwnd, out RECT liveRect))
-            {
-                bool overlaps = liveRect.Left < sx + sw && liveRect.Right > sx && liveRect.Top < sy + sh && liveRect.Bottom > sy;
-                if (overlaps && _hasFrame) return;
-            }
-
             if (!EnsureBuffers(sw, sh)) return;
 
-            if (!BitBlt(_memDc, 0, 0, sw, sh, _desktopDc, sx, sy, SRCCOPY))
+            // Cửa sổ khác (PowerPoint, Meet, Zalo, chính cửa sổ Live…) đè lên vùng viết / vùng viết ra ngoài màn hình:
+            // chụp màn hình sẽ lộ thứ bên ngoài app ⇒ lấy hình từ chính cửa sổ MinNote (luồng nền), chưa có khung mới thì giữ khung cũ
+            if (LiveStageCapture.IsCovered(ownerHwnd, sx, sy, sw, sh))
+            {
+                _appGrab ??= new LiveStageCapture(_log);
+                bool got = _appGrab.TryTakeFrame(sw, sh, _dibBits);
+                _appGrab.Request(ownerHwnd, sx, sy, sw, sh);
+                if (!got) return;
+            }
+            else if (!BitBlt(_memDc, 0, 0, sw, sh, _desktopDc, sx, sy, SRCCOPY))
             {
                 if (_desktopDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, _desktopDc);
                 _desktopDc = GetDC(IntPtr.Zero);
@@ -359,7 +354,8 @@ namespace MinNote.Views
                     return;
             }
 
-            DrawSystemCursor(_memDc, sx, sy);
+            if (LiveStageCapture.CursorOverApp(ownerHwnd)) DrawSystemCursor(_memDc, sx, sy);
+            Streamer?.PushFrame(_dibBits, sw, sh, _bgColor);
 
             if (_wb == null || _wb.BackBufferStride != sw * 4) return;
             _wb.Lock();
@@ -513,6 +509,8 @@ namespace MinNote.Views
         {
             _timer.Stop();
             CleanupBuffers();
+            _appGrab?.Dispose();
+            _appGrab = null;
             _hasFrame = false;
             _frozen = false;
             if (_win != null)
