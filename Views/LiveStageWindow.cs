@@ -16,6 +16,7 @@
  * =============================================================================
  */
 using System;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,6 +33,7 @@ namespace MinNote.Views
     /// dùng trực tiếp để Chia sẻ cửa sổ lên Google Meet, Zoom, Microsoft Teams hoặc Window Capture vào OBS / TikTok Live Studio.
     /// Luồng chụp nền (<see cref="LiveFramePump"/>) lấy vùng viết đúng 30 hình/giây; cửa sổ chỉ vẽ lại WriteableBitmap (Bgr32) có sẵn con trỏ
     /// để Windows Graphics Capture (Meet/Zoom/OBS) luôn bắt hình mượt kể cả khi cửa sổ nằm phía sau MinNote trên máy 1 màn hình.
+    /// Cửa sổ hiện đúng cảnh như luồng phát (webcam, logo, chữ, màn hình chờ); chuột phải ⇒ đổi bố cục nhanh / mở bảng Cảnh Live.
     /// </summary>
     public sealed class LiveStageController : IDisposable
     {
@@ -45,8 +47,10 @@ namespace MinNote.Views
         private readonly DispatcherTimer _timer;
 
         private readonly Action _showPreview;
+        private readonly LiveSceneHost _sceneHost;
 
         private Window? _win;
+        private Window? _sceneWin;
         private Image? _image;
         private WriteableBitmap? _wb;
         private LiveFramePump? _pump; // luồng chụp nền 30 hình/giây (luồng giao diện chỉ nhận ảnh xem trước)
@@ -57,12 +61,26 @@ namespace MinNote.Views
         private Rect? _areaCss;
         private bool _frozen;
         private uint _bgColor = 0xFFFFFFFF;
-        private long _nextBgSampleMs;
         private bool _closingFromCode;
         private bool _disposed;
 
         public bool IsOpen => _win != null;
         public event Action<bool>? StateChanged;
+
+        /// <summary>Ảnh đang hiện trên cửa sổ Live (bảng thẳng hoặc khung ghép cảnh) — bảng Cảnh dùng chung làm ảnh xem trước.</summary>
+        public ImageSource? PreviewImage => _wb;
+
+        /// <summary>Màu viền quanh ảnh (màu trang / nền cảnh).</summary>
+        public Brush PreviewBackground => _win?.Background ?? Brushes.White;
+
+        /// <summary>Ảnh / màu viền của cửa sổ Live đổi đối tượng (đổi cỡ, bật / tắt ghép cảnh).</summary>
+        public event Action? PreviewChanged;
+
+        /// <summary>Cửa sổ Live đang hiện khung ghép cảnh (webcam / logo / chữ / màn hình chờ), false = hình bảng thẳng.</summary>
+        public bool WindowShowsScene => _pump?.ShowsScene ?? false;
+
+        /// <summary>Cảnh dùng chung của cửa sổ Live và luồng phát (cài đặt + webcam).</summary>
+        internal LiveSceneHost Scene => _sceneHost;
 
         /// <summary>Buổi phát trực tiếp (Facebook / YouTube) đang nhận khung của cửa sổ Live; null = không phát.</summary>
         public LiveStreamSession? Streamer
@@ -72,6 +90,11 @@ namespace MinNote.Views
             {
                 _streamer = value;
                 if (_pump != null) _pump.Streamer = value;
+                if (value != null)
+                {
+                    value.Scene = _sceneHost.Build(value.Width, value.Height);
+                    value.Camera = _sceneHost.Camera;
+                }
             }
         }
 
@@ -80,16 +103,6 @@ namespace MinNote.Views
 
         /// <summary>Số khung/giây luồng chụp đang giao cho luồng phát.</summary>
         public double CaptureFps => _pump?.CaptureFps ?? 0;
-
-        /// <summary>Khung mới nhất của vùng viết (BGRA top-down) + màu trang, cho ảnh xem trước cảnh phát. Gọi được từ luồng nền.</summary>
-        public bool TryCopyLatestFrame(ref byte[] buf, out int w, out int h, out uint bgRgb)
-        {
-            bgRgb = _bgColor & 0xFFFFFF;
-            var pump = _pump;
-            if (pump != null) return pump.TryCopyLatest(ref buf, out w, out h);
-            (w, h) = (0, 0);
-            return false;
-        }
 
         public LiveStageController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log, Action<string>? notify = null)
         {
@@ -104,6 +117,9 @@ namespace MinNote.Views
             };
             _timer.Tick += (_, _) => UpdateSource();
             _showPreview = ShowPreview;
+            _sceneHost = new LiveSceneHost(log, owner.Dispatcher);
+            _sceneHost.Changed += PushScene;
+            _sceneHost.CameraChanged += PushCamera;
         }
 
         public void SetOpen(bool open)
@@ -169,7 +185,8 @@ namespace MinNote.Views
                 ShowInTaskbar = true,
                 ShowActivated = false,
                 Topmost = false,
-                Content = img
+                Content = img,
+                ContextMenu = BuildMenu()
             };
 
             // Nếu có màn hình phụ thì đặt sẵn sang màn hình phụ; nếu chỉ có 1 màn hình thì đặt gọn giữa màn hình
@@ -207,6 +224,7 @@ namespace MinNote.Views
                 StopPump();
                 _win = null;
                 _image = null;
+                _sceneWin = null;
                 _log("[LiveStage] Người dùng đã đóng cửa sổ MinNote — Live");
                 StateChanged?.Invoke(false);
             };
@@ -214,7 +232,6 @@ namespace MinNote.Views
             _win = win;
             _image = img;
             _bgColor = 0xFFFFFFFF;
-            _nextBgSampleMs = 0;
 
             win.Show();
             _pump = new LiveFramePump(_log, () =>
@@ -226,6 +243,8 @@ namespace MinNote.Views
                 Streamer = _streamer,
                 Frozen = _frozen
             };
+            _sceneHost.CameraWanted = true;
+            PushScene();
             UpdateSource();
             _timer.Start();
 
@@ -240,7 +259,7 @@ namespace MinNote.Views
             }
 
             _log($"[LiveStage] Đã mở cửa sổ MinNote — Live ({(int)wDip}x{(int)hDip})");
-            _notify?.Invoke("Đã mở cửa sổ \"MinNote — Live\". Trên Google Meet / Zoom / OBS, hãy chọn Chia sẻ cửa sổ → MinNote — Live (không thu nhỏ cửa sổ này).");
+            _notify?.Invoke("Đã mở cửa sổ \"MinNote — Live\". Trên Google Meet / Zoom / OBS, hãy chọn Chia sẻ cửa sổ → MinNote — Live (không thu nhỏ cửa sổ này). Bấm chuột phải vào cửa sổ Live để thêm webcam, logo, chữ.");
             StateChanged?.Invoke(true);
         }
 
@@ -253,23 +272,78 @@ namespace MinNote.Views
                 : default);
         }
 
+        // Cảnh đổi ⇒ dựng lại (chữ / logo vẽ sẵn đúng cỡ) cho cửa sổ Live và luồng phát đang chạy
+        private void PushScene()
+        {
+            if (_disposed) return;
+            var cam = _sceneHost.Camera;
+            _pump?.SetScene(_sceneHost.Build(LiveWindowMixer.Width, LiveWindowMixer.Height), cam);
+            if (_streamer is LiveStreamSession s)
+            {
+                s.Scene = _sceneHost.Build(s.Width, s.Height);
+                s.Camera = cam;
+            }
+        }
+
+        private void PushCamera()
+        {
+            if (_pump != null) _pump.Camera = _sceneHost.Camera;
+            if (_streamer != null) _streamer.Camera = _sceneHost.Camera;
+        }
+
         // Luồng giao diện: chỉ chép khung mới nhất vào WriteableBitmap (~1 ms), không chụp gì
         private void ShowPreview()
         {
             Volatile.Write(ref _previewPosted, 0);
             if (_disposed || _pump == null || _image == null) return;
-            _pump.UsePreview(ref _previewSeq, (buf, w, h) =>
+            bool changed = false;
+            _pump.UsePreview(ref _previewSeq, (buf, w, h, bg) =>
             {
                 if (_wb == null || _wb.PixelWidth != w || _wb.PixelHeight != h)
                 {
                     _wb = new WriteableBitmap(w, h, 96, 96, PixelFormats.Bgr32, null);
                     _image.Source = _wb;
+                    changed = true;
                 }
                 _wb.WritePixels(new Int32Rect(0, 0, w, h), buf, w * 4, 0);
-                if (Environment.TickCount64 < _nextBgSampleMs) return;
-                _nextBgSampleMs = Environment.TickCount64 + 4000;
-                SyncEdgeBackground(buf, w, h);
+                changed |= SetEdgeBackground(bg);
             });
+            if (changed) PreviewChanged?.Invoke();
+        }
+
+        // Chuột phải: 5 bố cục bấm một lần + mở bảng Cảnh Live (menu là cửa sổ nổi riêng ⇒ không lọt vào khung Meet / Zoom chia sẻ)
+        private ContextMenu BuildMenu()
+        {
+            var menu = new ContextMenu();
+            foreach (var (layout, name) in LiveScenePanel.Layouts)
+            {
+                var mi = new MenuItem { Header = name, Tag = layout };
+                mi.Click += (_, _) => _sceneHost.Apply(_sceneHost.Settings with { Layout = layout });
+                menu.Items.Add(mi);
+            }
+            menu.Items.Add(new Separator());
+            var more = new MenuItem { Header = "Webcam, logo, chữ trên sóng…" };
+            more.Click += (_, _) => OpenSceneWindow();
+            menu.Items.Add(more);
+            menu.Opened += (_, _) =>
+            {
+                foreach (var mi in menu.Items.OfType<MenuItem>())
+                    mi.IsChecked = mi.Tag is LiveLayout l && l == _sceneHost.Settings.Layout;
+            };
+            return menu;
+        }
+
+        private void OpenSceneWindow()
+        {
+            if (_win == null) return;
+            if (_sceneWin != null)
+            {
+                _sceneWin.Activate();
+                return;
+            }
+            _sceneWin = LiveSceneWindow.Create(_win, this, _log);
+            _sceneWin.Closed += (_, _) => _sceneWin = null;
+            _sceneWin.Show();
         }
 
         private bool TryGetScreenSourceRect(out int sx, out int sy, out int sw, out int sh)
@@ -295,34 +369,26 @@ namespace MinNote.Views
             }
         }
 
-        private void SyncEdgeBackground(byte[] buf, int w, int h)
+        // Viền letterbox cùng màu mép ảnh (màu trang giấy, hoặc nền cảnh khi đang ghép)
+        private bool SetEdgeBackground(uint rgb)
         {
-            if (_win == null || w < 10 || h < 10) return;
-            try
-            {
-                // Lấy mẫu 1 pixel sạch ở mép trên-trái (BGR32) để tô viền letterbox đồng màu trang giấy
-                int o = (3 * w + 3) * 4;
-                uint rgb = (uint)(buf[o] | buf[o + 1] << 8 | buf[o + 2] << 16);
-                if (rgb == _bgColor) return;
-                _bgColor = rgb;
-                if (_pump != null) _pump.Background = rgb;
-                byte b = (byte)(rgb & 0xFF);
-                byte g = (byte)((rgb >> 8) & 0xFF);
-                byte r = (byte)((rgb >> 16) & 0xFF);
-                var brush = new SolidColorBrush(Color.FromRgb(r, g, b));
-                brush.Freeze();
-                _win.Background = brush;
-            }
-            catch { }
+            if (_win == null || rgb == _bgColor) return false;
+            _bgColor = rgb;
+            var brush = new SolidColorBrush(Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+            brush.Freeze();
+            _win.Background = brush;
+            return true;
         }
 
         private void StopPump()
         {
             _timer.Stop();
+            _sceneHost.CameraWanted = false; // không còn cửa sổ Live ⇒ tắt webcam
             _pump?.Dispose();
             _pump = null;
             _wb = null;
             _previewSeq = 0;
+            PreviewChanged?.Invoke();
         }
 
         private void CloseWindow(bool notifyState)
@@ -332,10 +398,11 @@ namespace MinNote.Views
             if (_win != null)
             {
                 _closingFromCode = true;
-                try { _win.Close(); } catch { }
+                try { _win.Close(); } catch { } // bảng Cảnh Live là cửa sổ con ⇒ đóng theo
                 finally { _closingFromCode = false; }
                 _win = null;
                 _image = null;
+                _sceneWin = null;
                 _log("[LiveStage] Đã đóng cửa sổ MinNote — Live");
                 if (notifyState) StateChanged?.Invoke(false);
             }
@@ -344,8 +411,9 @@ namespace MinNote.Views
         public void Dispose()
         {
             if (_disposed) return;
-            _disposed = true;
             CloseWindow(notifyState: false);
+            _disposed = true;
+            _sceneHost.Dispose();
         }
     }
 }

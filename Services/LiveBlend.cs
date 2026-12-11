@@ -88,18 +88,22 @@ namespace MinNote.Services
         public static void Nv12ToBgra(byte[] nv, int w, int h, byte[] bgra)
         {
             if (w % 2 != 0 || h % 2 != 0 || nv.Length < w * h * 3 / 2 || bgra.Length < w * h * 4) throw new ArgumentException("Kích thước ảnh xem trước không hợp lệ");
-            for (int y = 0; y < h; y++)
+            // Mỗi lượt 2 hàng dùng chung 1 hàng màu; chia theo nhân (cửa sổ Live đổi 1280×720 mỗi khung)
+            Parallel.For(0, h / 2, Par, yy =>
             {
-                int uvRow = w * h + y / 2 * w;
-                for (int x = 0; x < w; x++)
+                int uvRow = w * h + yy * w;
+                for (int y = yy * 2; y < yy * 2 + 2; y++)
                 {
-                    int c = nv[y * w + x] - 16, d = nv[uvRow + (x & ~1)] - 128, e = nv[uvRow + (x & ~1) + 1] - 128, o = (y * w + x) * 4;
-                    bgra[o] = Clamp8((298 * c + 541 * d + 128) >> 8);
-                    bgra[o + 1] = Clamp8((298 * c - 55 * d - 136 * e + 128) >> 8);
-                    bgra[o + 2] = Clamp8((298 * c + 459 * e + 128) >> 8);
-                    bgra[o + 3] = 255;
+                    for (int x = 0; x < w; x++)
+                    {
+                        int c = nv[y * w + x] - 16, d = nv[uvRow + (x & ~1)] - 128, e = nv[uvRow + (x & ~1) + 1] - 128, o = (y * w + x) * 4;
+                        bgra[o] = Clamp8((298 * c + 541 * d + 128) >> 8);
+                        bgra[o + 1] = Clamp8((298 * c - 55 * d - 136 * e + 128) >> 8);
+                        bgra[o + 2] = Clamp8((298 * c + 459 * e + 128) >> 8);
+                        bgra[o + 3] = 255;
+                    }
                 }
-            }
+            });
         }
 
         // Gộp 2×2 (trung bình) — nguồn sw rộng, đích dw×dh = nửa nguồn

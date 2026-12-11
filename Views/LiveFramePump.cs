@@ -27,6 +27,7 @@ namespace MinNote.Views
     /// Luồng chụp riêng của cửa sổ Live: đúng 30 hình/giây bằng đồng hồ phân giải cao (đồng hồ giao diện cũ chỉ ~21 hình, lúc nhanh lúc chậm),
     /// chụp bằng Desktop Duplication (BitBlt nếu không được; PrintWindow khi vùng viết bị cửa sổ khác đè) — luồng giao diện không còn phải chụp.
     /// Mỗi nhịp: khung mới ⇒ PushFrame + ảnh xem trước; màn hình không đổi ⇒ RepeatFrame (luồng phát giữ đều nhịp, không chép gì).
+    /// Cảnh có webcam / logo / chữ / màn hình chờ ⇒ ảnh cho cửa sổ Live là khung ghép 1280×720 (<see cref="LiveWindowMixer"/>), như luồng phát.
     /// </summary>
     internal sealed class LiveFramePump : IDisposable
     {
@@ -46,11 +47,15 @@ namespace MinNote.Views
         private Source _src;
         private volatile bool _stop, _frozen, _force = true;
         private volatile LiveStreamSession? _streamer;
+        private volatile LiveScene? _scene;
+        private volatile LiveWebcam? _camera;
         private volatile string _path = "";
+        private volatile bool _mixing;
         private double _fps;
 
         private byte[] _share = Array.Empty<byte>();
         private int _shareW, _shareH;
+        private uint _shareBg = 0xFFFFFF;
         private long _shareSeq;
 
         // Chỉ luồng chụp dùng
@@ -62,6 +67,14 @@ namespace MinNote.Views
         private LiveDesktopDuplicator? _dda;
         private LiveStageCapture? _appGrab;
         private bool _loggedError;
+        private uint _boardBg = 0xFFFFFF;
+        private long _nextBgMs;
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private LiveWindowMixer? _mixer;
+        private byte[] _camBuf = Array.Empty<byte>();
+        private int _camW, _camH;
+        private long _camSeq;
+        private LiveWebcam? _camOfBuf;
 
         public LiveFramePump(Action<string> log, Action onPreview)
         {
@@ -81,8 +94,25 @@ namespace MinNote.Views
             }
         }
 
-        /// <summary>Màu trang (RGB) để luồng phát tô viền cùng màu khi co khung.</summary>
-        public uint Background { get; set; } = 0xFFFFFF;
+        /// <summary>Màu trang (RGB, lấy mẫu mép trên-trái vùng viết mỗi 4 giây) để tô viền cùng màu khi co khung.</summary>
+        public uint Background => _boardBg;
+
+        /// <summary>Cửa sổ Live đang hiện khung ghép cảnh (false = hình bảng thẳng).</summary>
+        public bool ShowsScene => _mixing;
+
+        /// <summary>Cảnh cho cửa sổ Live (null = chỉ hình bảng) + webcam đang chạy. Gọi từ luồng giao diện.</summary>
+        public void SetScene(LiveScene? scene, LiveWebcam? camera)
+        {
+            _camera = camera;
+            _scene = scene;
+        }
+
+        /// <summary>Webcam bật / tắt (cảnh giữ nguyên).</summary>
+        public LiveWebcam? Camera
+        {
+            get => _camera;
+            set => _camera = value;
+        }
 
         /// <summary>Đóng băng: giữ khung cuối (menu / hộp thoại của app không lọt lên sóng).</summary>
         public bool Frozen
@@ -106,27 +136,14 @@ namespace MinNote.Views
             lock (_srcLock) _src = s;
         }
 
-        /// <summary>Dùng khung xem trước mới nhất nếu mới hơn seq (giữ khoá trong lúc use chạy ⇒ không bị xé hình).</summary>
-        public bool UsePreview(ref long seq, Action<byte[], int, int> use)
+        /// <summary>Dùng ảnh cửa sổ Live mới nhất (BGRA, rộng, cao, màu viền) nếu mới hơn seq (giữ khoá trong lúc use chạy ⇒ không bị xé hình).</summary>
+        public bool UsePreview(ref long seq, Action<byte[], int, int, uint> use)
         {
             lock (_shareLock)
             {
                 if (_shareSeq == seq || _shareW == 0) return false;
-                use(_share, _shareW, _shareH);
+                use(_share, _shareW, _shareH, _shareBg);
                 seq = _shareSeq;
-                return true;
-            }
-        }
-
-        /// <summary>Chép khung mới nhất (BGRA top-down) cho ảnh xem trước của bảng cảnh; gọi được từ luồng nền.</summary>
-        public bool TryCopyLatest(ref byte[] buf, out int w, out int h)
-        {
-            lock (_shareLock)
-            {
-                (w, h) = (_shareW, _shareH);
-                if (w == 0) return false;
-                if (buf.Length < w * h * 4) buf = new byte[w * h * 4];
-                Buffer.BlockCopy(_share, 0, buf, 0, w * h * 4);
                 return true;
             }
         }
@@ -182,6 +199,14 @@ namespace MinNote.Views
         // true ⇒ đã giao một khung (mới hoặc lặp) cho luồng phát
         private bool Tick()
         {
+            bool delivered = Capture(out bool fresh);
+            Publish(fresh);
+            return delivered;
+        }
+
+        private bool Capture(out bool fresh)
+        {
+            fresh = false;
             Source s;
             lock (_srcLock) s = _src;
             var streamer = _streamer;
@@ -190,7 +215,6 @@ namespace MinNote.Views
 
             bool force = _force || s != _last || !_hasFrame;
             _force = false;
-            bool fresh;
             if (LiveStageCapture.IsCovered(s.Owner, s.X, s.Y, s.W, s.H))
             {
                 // Cửa sổ khác (PowerPoint, Meet, chính cửa sổ Live…) đè lên vùng viết ⇒ lấy hình từ cửa sổ MinNote (luồng nền riêng)
@@ -222,17 +246,76 @@ namespace MinNote.Views
             if (!fresh) return Repeat(streamer);
 
             _hasFrame = true;
-            streamer?.PushFrame(_bits, s.W, s.H, Background);
-            int bytes = s.W * s.H * 4;
+            SampleBackground();
+            streamer?.PushFrame(_bits, s.W, s.H, _boardBg);
+            return true;
+        }
+
+        // Ảnh cho cửa sổ Live: hình bảng thẳng, hoặc khung ghép (webcam chạy cả khi bảng đứng yên / đóng băng)
+        private void Publish(bool fresh)
+        {
+            var scene = _scene;
+            var mix = LiveMix.Raw;
+            if ((scene != null && LiveWindowMixer.NeedsComposite(scene)) || _mixing) // Chỉ bảng trơn: khỏi tạo bộ ghép
+            {
+                var cam = scene != null && LiveLayoutMath.UsesCam(scene.Settings.Layout) ? _camera : null;
+                bool camFresh = false;
+                if (!ReferenceEquals(cam, _camOfBuf))
+                {
+                    (_camOfBuf, _camW, _camH, _camSeq) = (cam, 0, 0, 0);
+                    camFresh = true;
+                }
+                if (cam != null && cam.TryCopyLatest(ref _camBuf, out int cw, out int ch, ref _camSeq))
+                {
+                    (_camW, _camH) = (cw, ch);
+                    camFresh = true;
+                }
+                _mixer ??= new LiveWindowMixer();
+                mix = _mixer.Mix(scene, _hasFrame ? Bits() : default, _bufW, _bufH, _boardBg, fresh,
+                    _camW > 0 ? _camBuf : null, _camW, _camH, camFresh, _clock.ElapsedMilliseconds);
+            }
+            if (mix == LiveMix.Unchanged) return;
+            bool wasMixing = _mixing;
+            _mixing = mix == LiveMix.Updated;
+            if (_mixing) Share(_mixer!.Output, LiveWindowMixer.Width, LiveWindowMixer.Height, _mixer.OutputBackground);
+            else if (_hasFrame && (fresh || wasMixing)) ShareBits(); // về hình bảng thẳng ngay, kể cả khi màn hình đứng yên
+            else return;
+            _onPreview();
+        }
+
+        private unsafe ReadOnlySpan<byte> Bits() => new((void*)_bits, _bufW * _bufH * 4);
+
+        private void Share(byte[] src, int w, int h, uint bg)
+        {
+            int bytes = w * h * 4;
+            lock (_shareLock)
+            {
+                if (_share.Length < bytes) _share = new byte[bytes];
+                Buffer.BlockCopy(src, 0, _share, 0, bytes);
+                (_shareW, _shareH, _shareBg) = (w, h, bg);
+                _shareSeq++;
+            }
+        }
+
+        private void ShareBits()
+        {
+            int bytes = _bufW * _bufH * 4;
             lock (_shareLock)
             {
                 if (_share.Length < bytes) _share = new byte[bytes];
                 Marshal.Copy(_bits, _share, 0, bytes);
-                (_shareW, _shareH) = (s.W, s.H);
+                (_shareW, _shareH, _shareBg) = (_bufW, _bufH, _boardBg);
                 _shareSeq++;
             }
-            _onPreview();
-            return true;
+        }
+
+        // 1 điểm ảnh sạch ở mép trên-trái (thường là màu giấy) ⇒ viền letterbox / chỗ trống cùng màu trang
+        private void SampleBackground()
+        {
+            long now = Environment.TickCount64;
+            if (now < _nextBgMs || _bufW < 10 || _bufH < 10) return;
+            _nextBgMs = now + 4000;
+            _boardBg = (uint)Marshal.ReadInt32(_bits, (3 * _bufW + 3) * 4) & 0xFFFFFF;
         }
 
         private bool Repeat(LiveStreamSession? streamer)

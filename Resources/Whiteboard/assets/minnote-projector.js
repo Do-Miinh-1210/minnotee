@@ -125,8 +125,18 @@
     return out;
   }
 
+  /**
+   * Lớp nổi được phép hiện trên khung Live / TV (không đóng băng, không cắt vùng chiếu): Webcam PiP, khung chọn quay,
+   * máy tính CASIO / VINACAL (.calc) và màn hình máy tính (.calc-screen) — thầy cô cố ý đặt lên trang để HS xem.
+   */
+  var ON_AIR_SELECTOR = '#mnrec-webcam-stage, .mnrec-crop-target, .calc, .calc-screen';
+  function keepsOnAir(el) {
+    return !!(el && typeof el.closest === 'function' && el.closest(ON_AIR_SELECTOR));
+  }
+
   if (typeof module === 'object' && module.exports) {
     module.exports = {
+      keepsOnAir: keepsOnAir,
       visibleColor: visibleColor,
       chainNeedsFreeze: chainNeedsFreeze,
       clipToPaper: clipToPaper,
@@ -398,21 +408,21 @@
     if (moved) scheduleBands(BAND_SETTLE_MS);
   }
 
-  /** Phần tử trên cùng tại (x,y), luôn bỏ qua Webcam PiP (vì giáo viên cố ý đặt trên bảng) và tùy chọn bỏ qua khung chọn quay màn hình. */
+  /** Phần tử trên cùng tại (x,y), luôn bỏ qua lớp được hiện trên sóng (Webcam PiP, máy tính…) và tùy chọn bỏ qua khung chọn quay màn hình. */
   function topElementAt(x, y, ignoreRecUi) {
     if (typeof document.elementsFromPoint === 'function') {
       var list = document.elementsFromPoint(x, y);
       for (var i = 0; i < list.length; i++) {
         var el = list[i];
         if (!el || !el.closest) continue;
-        if (el.closest('#mnrec-webcam-stage') || el.closest('.mnrec-crop-target')) continue;
+        if (keepsOnAir(el)) continue;
         if (ignoreRecUi && (el.closest('.mnrec-select') || el.closest('.mnrec-live'))) continue;
         return el;
       }
       return null;
     }
     var single = document.elementFromPoint(x, y);
-    if (single && single.closest && (single.closest('#mnrec-webcam-stage') || single.closest('.mnrec-crop-target'))) return null;
+    if (keepsOnAir(single)) return null;
     return single;
   }
 
@@ -603,8 +613,8 @@
     var board = document.querySelector('main.board');
     var t = e.target;
     if (!board || !(t instanceof Node)) return;
-    // Bấm vào Webcam PiP thì không đóng băng bảng
-    if (t instanceof Element && t.closest('#mnrec-webcam-stage')) return;
+    // Bấm vào Webcam PiP / phím máy tính thì không đóng băng bảng (HS thấy máy tính đang bấm)
+    if (keepsOnAir(t)) return;
     if (!board.contains(t)) snapshot(true); // bấm vào giao diện điều khiển ⇒ chụp trước khi menu kịp hiện
     else if (lastSent.indexOf('"frozen":true') >= 0 || lastRecFrozen === true) {
       liveOverride = true;

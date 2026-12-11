@@ -108,5 +108,14 @@ test('bóng đổ thanh nổi: cắt vùng chiếu tránh cả bóng (không v�
   assert.deepStrictEqual(P.shadowReach(undefined), { top: 0, bottom: 0, left: 0, right: 0 });
 });
 
+test('máy tính CASIO / VINACAL, màn hình máy tính, webcam PiP ⇒ được hiện trên khung Live / TV (không đóng băng, không cắt)', () => {
+  // closest() giả: phần tử nằm trong các lớp gốc đã cho
+  const el = (...roots) => ({ closest: (sel) => (sel.split(',').some((x) => roots.includes(x.trim())) ? {} : null) });
+  for (const root of ['.calc', '.calc-screen', '#mnrec-webcam-stage', '.mnrec-crop-target']) assert.strictEqual(P.keepsOnAir(el(root)), true, root);
+  for (const root of ['.calc-close', '.tools-bar', 'aside.menu', '.mn-dialog']) assert.strictEqual(P.keepsOnAir(el(root)), false, root);
+  assert.strictEqual(P.keepsOnAir(null), false);
+  assert.strictEqual(P.keepsOnAir({}), false, 'không có closest (nút văn bản)');
+});
+
 console.log(`\n${passed} test passed.`);
 // [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

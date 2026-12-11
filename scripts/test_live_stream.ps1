@@ -312,6 +312,56 @@ if (mode == "unit")
     comp.Compose(sBC with { Settings = sBC.Settings with { Fade = false } }, boardRed, 160, 90, 0xFFFFFF, null, 0, 0, cv, 6000);
     Check(Yc(camR) != 63 && cv[10 * 320 + 10] == 63, "webcam chưa có hình: chỗ webcam tô màu chờ, không để lộ bảng");
 
+    // Cửa sổ Live (Meet / Zoom / OBS) hiện đúng cảnh ghép: Chỉ bảng trơn ⇒ hiện thẳng bảng (giữ nét gốc); có webcam / logo / chữ ⇒ khung ghép 1280×720
+    var w_mx = new LiveWindowMixer();
+    int w_MW = LiveWindowMixer.Width, w_MH = LiveWindowMixer.Height;
+    (int B, int G, int R) w_Mp(int x, int y) { int i = (y * w_MW + x) * 4; return (w_mx.Output[i], w_mx.Output[i + 1], w_mx.Output[i + 2]); }
+    bool w_Near((int B, int G, int R) c, int b, int g, int r, int tol) => Math.Abs(c.B - b) <= tol && Math.Abs(c.G - g) <= tol && Math.Abs(c.R - r) <= tol;
+    var w_mBoard = Fill(160, 90, (_, _) => (0, 0, 255));
+    var w_mCam = Fill(64, 48, (_, _) => (0, 255, 0));
+    var w_mPlain = LiveScene.Plain(w_MW, w_MH);
+    Check(w_MW == 1280 && w_MH == 720 && w_mx.Mix(w_mPlain, w_mBoard, 160, 90, 0xFFFFFF, true, w_mCam, 64, 48, true, 0) == LiveMix.Raw && w_mx.Mix(null, w_mBoard, 160, 90, 0xFFFFFF, true, null, 0, 0, false, 0) == LiveMix.Raw,
+        "cửa sổ Live, Chỉ bảng không logo / chữ (hoặc chưa có cảnh) -> hiện thẳng bảng, không ghép");
+    var w_mBC = new LiveScene(dsc with { Layout = LiveLayout.BoardCam, CamCorner = LiveCorner.BottomRight, CamShape = LiveCamShape.Rect, Fade = true }, w_MW, w_MH, Array.Empty<LiveOverlayImage>(), null);
+    var w_mCr = LiveLayoutMath.Arrange(w_mBC.Settings, w_MW, w_MH).Cam!.Value;
+    int w_mcx = w_mCr.X + w_mCr.W / 2, w_mcy = w_mCr.Y + w_mCr.H / 2;
+    var w_m1 = w_mx.Mix(w_mBC, w_mBoard, 160, 90, 0xFFFFFF, true, w_mCam, 64, 48, true, 1000);
+    var w_c1 = w_Mp(w_mcx, w_mcy);
+    var w_m2 = w_mx.Mix(w_mBC, w_mBoard, 160, 90, 0xFFFFFF, false, w_mCam, 64, 48, false, 1000 + LiveCompositor.FadeMs + 1);
+    var w_c2 = w_Mp(w_mcx, w_mcy);
+    Check(w_m1 == LiveMix.Updated && w_Near(w_c1, 0, 0, 255, 24) && w_m2 == LiveMix.Updated && w_Near(w_c2, 0, 255, 0, 24) && w_Near(w_Mp(20, 20), 0, 0, 255, 24) && w_mx.Output.Length == w_MW * w_MH * 4,
+        $"cửa sổ Live, Bảng + webcam: khung ghép 1280x720, mờ dần từ bảng (đầu {w_c1}) sang webcam (cuối {w_c2})");
+    Check(w_mx.Mix(w_mBC, w_mBoard, 160, 90, 0xFFFFFF, false, w_mCam, 64, 48, false, 3000) == LiveMix.Unchanged
+        && w_mx.Mix(w_mBC, w_mBoard, 160, 90, 0xFFFFFF, false, w_mCam, 64, 48, true, 3033) == LiveMix.Updated
+        && w_mx.Mix(w_mBC, w_mBoard, 160, 90, 0xFFFFFF, true, w_mCam, 64, 48, false, 3066) == LiveMix.Updated,
+        "cửa sổ Live: không có gì mới -> giữ khung (không ghép lại); webcam / bảng có khung mới -> ghép lại");
+    var w_mWait = new LiveScene(dsc with { Layout = LiveLayout.Waiting, Fade = false }, w_MW, w_MH, Array.Empty<LiveOverlayImage>(), null);
+    w_mx.Mix(w_mWait, w_mBoard, 160, 90, 0xFFFFFF, false, null, 0, 0, false, 4000);
+    int w_bgR = (int)(dsc.BackgroundRgb >> 16 & 0xFF), w_bgG = (int)(dsc.BackgroundRgb >> 8 & 0xFF), w_bgB = (int)(dsc.BackgroundRgb & 0xFF);
+    Check(w_Near(w_Mp(640, 360), w_bgB, w_bgG, w_bgR, 4) && Math.Abs((int)(w_mx.OutputBackground & 0xFF) - w_bgB) <= 4 && Math.Abs((int)(w_mx.OutputBackground >> 16) - w_bgR) <= 4,
+        $"cửa sổ Live, Màn hình chờ: nền màu cảnh, viền cửa sổ cùng màu (RGB {w_mx.OutputBackground:X6})");
+    var w_mB = w_mPlain with { Settings = w_mPlain.Settings with { Fade = true } };
+    var w_f1 = w_mx.Mix(w_mB, w_mBoard, 160, 90, 0xFFFFFF, false, null, 0, 0, false, 5000);
+    var w_f2 = w_mx.Mix(w_mB, w_mBoard, 160, 90, 0xFFFFFF, false, null, 0, 0, false, 5000 + LiveCompositor.FadeMs + 1);
+    var w_f3 = w_mx.Mix(w_mB, w_mBoard, 160, 90, 0xFFFFFF, false, null, 0, 0, false, 5600);
+    Check(w_f1 == LiveMix.Updated && w_f2 == LiveMix.Updated && w_Near(w_Mp(640, 360), 0, 0, 255, 24) && w_f3 == LiveMix.Raw,
+        $"cửa sổ Live, về Chỉ bảng: mờ dần xong ({w_f1}, {w_f2}) mới trả về hình bảng thẳng ({w_f3})");
+    var w_mLogo = new LiveScene(dsc with { Layout = LiveLayout.Board }, w_MW, w_MH, new[] { new LiveOverlayImage(100, 100, 8, 8, Solid(64, 255, 0, 0, 255)) }, null);
+    Check(w_mx.Mix(w_mLogo, w_mBoard, 160, 90, 0xFFFFFF, false, null, 0, 0, false, 6000) == LiveMix.Updated && w_Near(w_Mp(103, 103), 255, 0, 0, 24) && w_Near(w_Mp(20, 20), 0, 0, 255, 24),
+        "cửa sổ Live, Chỉ bảng + logo / chữ -> ghép (logo nằm trên bảng)");
+    var w_mxs = new LiveWindowMixer();
+    var w_bigBoard = Fill(1126, 583, (x, _) => x < 563 ? (0, 0, 220) : (220, 0, 0));
+    var w_bigCam = Fill(1280, 720, (_, _) => (0, 200, 0));
+    var w_mt = new List<double>();
+    for (int i = 0; i < 40; i++)
+    {
+        var sw = Stopwatch.StartNew();
+        w_mxs.Mix(w_mBC, w_bigBoard, 1126, 583, 0xFFFFFF, true, w_bigCam, 1280, 720, true, 10000 + i * 33);
+        w_mt.Add(sw.Elapsed.TotalMilliseconds);
+    }
+    w_mt.Sort();
+    Check(w_mt[20] < 9, $"cửa sổ Live: ghép 1280x720 (bảng 1126x583 + webcam 720p) {w_mt[20]:F1} ms/khung (< 9 ms, đủ 30 hình/giây trên luồng chụp)");
+
     // Chữ / logo / màn hình chờ vẽ sẵn bằng WPF (luồng STA, chỉ khi đổi cài đặt)
     LiveScene? built = null, builtW = null;
     string logoPng = Path.Combine(Path.GetTempPath(), "minnote_logo_" + Guid.NewGuid().ToString("N") + ".png");
@@ -476,6 +526,20 @@ else if (mode == "ui")
         ((InvokePattern)b.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
         return true;
     }
+    AutomationElement? FindWindow(string name) => WaitFor(() => AutomationElement.RootElement
+        .FindAll(TreeScope.Children, new PropertyCondition(AutomationElement.ProcessIdProperty, Environment.ProcessId))
+        .Cast<AutomationElement>()
+        .Select(w => w.Current.Name == name ? w : w.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.NameProperty, name)))
+        .FirstOrDefault(w => w != null), 10000);
+    System.Windows.Window? AppWindow(string title) => app!.Windows.Cast<System.Windows.Window>().FirstOrDefault(w => w.Title == title);
+    bool Excluded(string title) => OnUi(() => AppWindow(title) is System.Windows.Window w && GetWindowDisplayAffinity(new System.Windows.Interop.WindowInteropHelper(w).Handle, out uint a) && a == 0x11);
+    System.Windows.Controls.MenuItem[] LiveMenu() => OnUi(() => AppWindow("MinNote — Live")?.ContextMenu?.Items.OfType<System.Windows.Controls.MenuItem>().ToArray() ?? Array.Empty<System.Windows.Controls.MenuItem>());
+    bool ClickMenu(string name) => OnUi(() =>
+    {
+        var mi = AppWindow("MinNote — Live")?.ContextMenu?.Items.OfType<System.Windows.Controls.MenuItem>().FirstOrDefault(m => m.Header?.ToString() == name);
+        mi?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+        return mi != null;
+    });
     string? FindText(AutomationElement root, Func<string, bool> ok) => root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
         .Cast<AutomationElement>().Select(e => e.Current.Name).FirstOrDefault(ok);
     try
@@ -529,9 +593,40 @@ else if (mode == "ui")
             bool waitingOn = SpinWait.SpinUntil(() => OnUi(() => live!.Streamer?.Scene.Settings.Layout) == LiveLayout.Waiting, 2000);
             Console.WriteLine($"MARK waiting {OnUi(() => live!.Streamer?.Snapshot().LiveFor.TotalSeconds ?? -1).ToString("F2", System.Globalization.CultureInfo.InvariantCulture)}");
             Check(waitingOn, "ui: luồng phát nhận cảnh Màn hình chờ");
+            // Cửa sổ Live (Meet / Zoom / OBS chia sẻ cửa sổ này) cũng hiện đúng cảnh: khung ghép 1280x720 màu nền cảnh
+            bool liveScene = SpinWait.SpinUntil(() => OnUi(() => live!.WindowShowsScene && live.PreviewImage is System.Windows.Media.Imaging.BitmapSource b && b.PixelWidth == 1280 && b.PixelHeight == 720), 3000);
+            var lpx = new byte[4];
+            if (liveScene) Thread.Sleep(LiveCompositor.FadeMs + 250); // khung đầu = hình bảng đang hiện, mờ dần xong mới là nền cảnh
+            if (liveScene) OnUi(() => { ((System.Windows.Media.Imaging.BitmapSource)live!.PreviewImage!).CopyPixels(new System.Windows.Int32Rect(40, 40, 1, 1), lpx, 4, 0); return 0; });
+            Check(liveScene && Math.Abs(lpx[2] - 15) <= 6 && Math.Abs(lpx[1] - 23) <= 6 && Math.Abs(lpx[0] - 42) <= 6, $"ui: cửa sổ Live cũng hiện Màn hình chờ (khung ghép 1280x720, RGB {lpx[2]},{lpx[1]},{lpx[0]})");
             Thread.Sleep(2500);
-            Check(Press(dlg, "Chỉ bảng"), "ui: bấm bố cục Chỉ bảng");
-            Thread.Sleep(1500);
+            // Chuột phải cửa sổ Live: đổi bố cục nhanh + mở bảng Cảnh Live (menu là cửa sổ riêng, không lọt vào khung chia sẻ)
+            var menuNames = LiveMenu().Select(m => OnUi(() => m.Header?.ToString() ?? "")).ToArray();
+            Check(new[] { "Chỉ bảng", "Bảng + webcam", "Webcam lớn", "Cạnh nhau", "Màn hình chờ", "Webcam, logo, chữ trên sóng…" }.All(menuNames.Contains),
+                "ui: chuột phải cửa sổ Live có 5 bố cục + Webcam, logo, chữ trên sóng…");
+            Check(ClickMenu("Chỉ bảng"), "ui: chuột phải cửa sổ Live → Chỉ bảng");
+            bool boardBack = SpinWait.SpinUntil(() => OnUi(() => live!.Streamer?.Scene.Settings.Layout == LiveLayout.Board && !live.WindowShowsScene), 3000);
+            Check(boardBack, "ui: luồng phát + cửa sổ Live về Chỉ bảng (mờ dần xong, cửa sổ hiện thẳng bảng)");
+            Check(ClickMenu("Webcam, logo, chữ trên sóng…"), "ui: mở bảng Cảnh Live từ cửa sổ Live");
+            var sceneWin = FindWindow("MinNote — Cảnh Live");
+            Check(sceneWin != null && Button(sceneWin, "Bảng + webcam") != null && Button(sceneWin, "Chọn logo…") != null && Excluded("MinNote — Cảnh Live"),
+                "ui: bảng Cảnh Live có bố cục + webcam + logo, loại khỏi ảnh chụp");
+            string? scenePng = Environment.GetEnvironmentVariable("MINNOTE_LIVE_SCENE_WINDOW");
+            if (!string.IsNullOrEmpty(scenePng)) OnUi(() =>
+            {
+                if (AppWindow("MinNote — Cảnh Live") is not System.Windows.Window w) return 0;
+                var root = (System.Windows.FrameworkElement)System.Windows.Media.VisualTreeHelper.GetChild(w, 0);
+                var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+                bmp.Render(root);
+                var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();
+                enc.Frames.Add(System.Windows.Media.Imaging.BitmapFrame.Create(bmp));
+                using var fs = File.Create(scenePng);
+                enc.Save(fs);
+                return 0;
+            });
+            if (sceneWin != null) ((WindowPattern)sceneWin.GetCurrentPattern(WindowPattern.Pattern)).Close();
+            Thread.Sleep(800);
+            Check(OnUi(() => AppWindow("MinNote — Cảnh Live") == null), "ui: đóng bảng Cảnh Live");
             string? png = Environment.GetEnvironmentVariable("MINNOTE_LIVE_DIALOG");
             if (!string.IsNullOrEmpty(png)) OnUi(() =>
             {

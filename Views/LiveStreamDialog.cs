@@ -189,7 +189,7 @@ namespace MinNote.Views
             var root = new StackPanel { Margin = new Thickness(20, 16, 20, 18) };
             root.Children.Add(new TextBlock { Text = "Phát trực tiếp lên Facebook / YouTube", Foreground = TextMain, FontSize = 16, FontWeight = FontWeights.SemiBold });
             root.Children.Add(Hint("Facebook: Live Producer → chọn \"Phần mềm phát trực tiếp\" (Streaming software) → chép URL máy chủ và Khoá luồng dán vào đây. " +
-                                   "Hình phát lấy trang viết trong cửa sổ \"MinNote — Live\", ghép theo Cảnh phát bên phải. YouTube: Studio → Phát trực tiếp → URL & khoá luồng."));
+                                   "Hình phát giống hệt cửa sổ \"MinNote — Live\": trang viết ghép theo Cảnh phát bên phải. YouTube: Studio → Phát trực tiếp → URL & khoá luồng."));
             root.Children.Add(Label("URL máy chủ (Server URL)"));
             root.Children.Add(_server);
             root.Children.Add(Label("Khoá luồng (Stream key) — giữ bí mật, ai có khoá đều phát được lên trang của bạn"));
@@ -205,7 +205,7 @@ namespace MinNote.Views
             root.Width = 460;
 
             // Cột phải: Cảnh phát (xem trước, bố cục, webcam, logo); chữ trên sóng nằm dưới cột trái — cao hơn màn hình nhỏ thì cuộn
-            _scene = new LiveScenePanel(live, log, owner.Dispatcher);
+            _scene = new LiveScenePanel(live, owner.Dispatcher);
             root.Children.Add(_scene.TextView);
             var layout = new Grid();
             layout.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -290,8 +290,7 @@ namespace MinNote.Views
             }
             if (!_live.IsOpen) _live.SetOpen(true);
             _stopReason = null;
-            _scene.Attach(_session);
-            _live.Streamer = _session;
+            _live.Streamer = _session; // cửa sổ Live trao luôn cảnh (webcam, logo, chữ) cho buổi phát
             _session.Start();
             SetEditable(false);
             _go.Content = "Dừng phát";
@@ -324,7 +323,6 @@ namespace MinNote.Views
         private void Finish(Brush color, string message)
         {
             _timer.Stop();
-            _scene.Detach();
             if (_session != null)
             {
                 if (_live.Streamer == _session) _live.Streamer = null;
