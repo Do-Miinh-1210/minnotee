@@ -451,6 +451,15 @@ jobs:
         shell: bash
         run: node scripts/mobile_build_pwa.js
 
+      # iPad / iPhone dùng PWA qua HTTPS. Bật bằng biến kho MINNOTE_PWA_PAGES=true
+      # (Settings → Pages → Source: GitHub Actions). Tắt biến thì bỏ qua, không ảnh hưởng APK.
+      - name: Chuẩn bị bản PWA cho iPad / iPhone (GitHub Pages)
+        if: vars.MINNOTE_PWA_PAGES == 'true' && github.ref == 'refs/heads/main'
+        continue-on-error: true # lỗi ở đây không được chặn việc đính APK / PWA zip vào Release
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: dist/mobile/MinNote_Mobile_PWA
+
       - name: Lưu gói Mobile làm artifact
         uses: actions/upload-artifact@v4
         with:
@@ -474,4 +483,21 @@ jobs:
             dist/mobile/MinNote_Mobile_PWA.zip \
             dist/mobile/MinNote_Mobile_PWA.zip.sha256 \
             --clobber
+
+  pwa-pages:
+    name: Đưa MinNote PWA lên GitHub Pages (iPad / iPhone)
+    needs: mobile-release
+    if: vars.MINNOTE_PWA_PAGES == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Triển khai PWA lên GitHub Pages
+        id: deploy
+        uses: actions/deploy-pages@v4
 # [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

@@ -174,11 +174,11 @@ namespace MinNote.Views
         private MonitorBounds? _target;          // TV/máy chiếu đang nối (null = chưa có)
         private bool _presenting;                // người dùng đã bấm Bắt đầu chiếu
         private bool _blackout;                  // Màn đen (như phím B của PowerPoint)
-        private bool _dismissed;                 // bấm "Để sau": không hỏi lại tới khi nối TV lại / bật lại nút TV
         private Color? _paper;                   // màu giấy do trang web báo (đúng màu engine tô trang)
         private Brush _bgBrush = Brushes.Black;  // màu hai dải viền khi tỉ lệ vùng viết ≠ tỉ lệ TV
         private ProjectorBands? _bands;          // phần trang thật ngay trên/dưới vùng viết (trang liền mạch trên TV)
         private BandPainter? _tvBands;
+        private ProjectorIdleLogo? _idleLogo;   // Màn đen: logo MinNote chạy vòng vòng trên TV
 
         public ProjectorController(Window owner, Func<FrameworkElement?> getSurface, Action<string> log, Action<string>? notify = null)
         {
@@ -201,7 +201,6 @@ namespace MinNote.Views
         {
             if (_disposed) return;
             _pageOnly = on;
-            if (on) _dismissed = false; // bật lại nút TV ⇒ hỏi lại
             _log($"[Projector] setOn={on}");
             Refresh();
         }
@@ -359,8 +358,7 @@ namespace MinNote.Views
             _target = target;
             if (_presenting) ShowOn(target, ownerHwnd);
             else CloseWindow(); // chưa xác nhận ⇒ TV vẫn là màn hình thường
-            if (_dismissed) _panel?.Hide();
-            else ShowPanel(target);
+            ShowPanel(target); // "Để sau" chỉ thu bảng thành thanh nhỏ (vẫn còn nút ▶ Chiếu), không đóng hẳn
             UpdateThumbnail();
         }
 
@@ -372,7 +370,6 @@ namespace MinNote.Views
             _target = null;
             _presenting = false;
             _blackout = false;
-            _dismissed = false;
         }
 
         private void ShowPanel(MonitorBounds tv)
@@ -388,12 +385,6 @@ namespace MinNote.Views
                     _log($"[Projector] Màn đen = {_blackout}");
                     if (_target != null) ShowPanel(_target);
                     UpdateThumbnail();
-                };
-                _panel.Dismissed += () =>
-                {
-                    _dismissed = true;
-                    _log("[Projector] Để sau: không chiếu, TV dùng như màn hình thường");
-                    _panel?.Hide();
                 };
             }
             var mode = DisplayTopologyService.GetDisplayMode(tv.Handle);
@@ -465,6 +456,8 @@ namespace MinNote.Views
             var layers = new System.Windows.Controls.Grid();
             layers.Children.Add(_tvBands.Surface); // hai dải trang liền mạch nằm ngoài khung hình, dưới ảnh đóng băng
             layers.Children.Add(_snapImage);
+            _idleLogo = new ProjectorIdleLogo(_log);
+            layers.Children.Add(_idleLogo.Surface); // trên cùng; hình DWM ẩn khi Màn đen nên logo lộ ra
             win.Content = layers;
             _monitor = mon.Handle;
             _monRect = new RECT(mon.Left, mon.Top, mon.Left + mon.Width, mon.Top + mon.Height);
@@ -546,6 +539,7 @@ namespace MinNote.Views
             if (_snapImage != null) _snapImage.Visibility = content == ProjectorContent.Still ? Visibility.Visible : Visibility.Collapsed;
             // Màn đen / bảng bị che ⇒ đen hẳn; còn lại hai dải là phần trang thật ngay trên/dưới (hoặc màu giấy) để trang liền một khối trên TV
             _win.Background = content == ProjectorContent.Blank ? Brushes.Black : _bgBrush;
+            _idleLogo?.SetActive(_blackout); // chỉ khi thầy cô bấm Màn đen (bảng bị che thoáng qua thì vẫn đen trơn)
             if (_tvBands != null)
             {
                 // Toạ độ DWM là px vật lý của TV; Canvas dùng DIP của cửa sổ TV (TV có thể khác DPI với máy)
@@ -770,6 +764,8 @@ namespace MinNote.Views
             _snapshot = null;
             _snapImage = null;
             _tvBands = null;
+            _idleLogo?.SetActive(false);
+            _idleLogo = null;
             if (_thumb != IntPtr.Zero)
             {
                 DwmUnregisterThumbnail(_thumb);

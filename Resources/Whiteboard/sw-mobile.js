@@ -18,7 +18,7 @@
 /* MinNote Mobile PWA Offline Service Worker (Web/PWA only; inert on Windows WPF & Capacitor native) */
 'use strict';
 
-const CACHE_VERSION = '0.1.0.18';
+const CACHE_VERSION = '0.1.0.19';
 const CACHE_NAME = 'minnote-mobile-pwa-v' + CACHE_VERSION;
 const CORE_SHELL = [
   './',
@@ -28,6 +28,7 @@ const CORE_SHELL = [
   './katex.min.css',
   './katex.min.js',
   './assets/minnote-mobile.css',
+  './assets/minnote-mobile-env.js',
   './assets/minnote-mobile-bridge.js',
   './assets/minnote-mobile-license.js',
   './assets/minnote-vault.js',
@@ -63,17 +64,59 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-function isNetworkFirstAsset(pathname) {
-  return (
-    pathname.endsWith('/index.html') ||
-    pathname.endsWith('/mobile-build.json') ||
-    pathname.endsWith('/manifest.webmanifest') ||
-    pathname.endsWith('/sw-mobile.js') ||
-    pathname.endsWith('/assets/minnote-mobile-bridge.js') ||
-    pathname.endsWith('/assets/minnote-mobile-license.js') ||
-    pathname.endsWith('/assets/minnote-mobile.css') ||
-    pathname.endsWith('/assets/minnote-vault.js')
-  );
+// Fonts / images / audio rarely change: stale-while-revalidate keeps startup fast.
+// Code & markup (html, js, css, json) is network-first so a new release never runs
+// new index.html against old cached scripts (iPad/iPhone PWA update path).
+const STATIC_BINARY_RE = /\.(?:png|jpe?g|gif|webp|avif|svg|ico|woff2?|ttf|otf|eot|mp3|wav|ogg|m4a|mp4|webm|wasm)$/i;
+const NETWORK_TIMEOUT_MS = 4000;
+
+function isStaticBinary(pathname) {
+  return STATIC_BINARY_RE.test(pathname);
+}
+
+// fetch(navigateRequest, init) throws in some engines; refetch navigations by URL instead.
+function fetchFresh(req) {
+  if (req.mode === 'navigate') {
+    return fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).then((res) => {
+      if (!res || !res.redirected) return res;
+      // Safari rejects redirected responses for navigations served by a service worker
+      return res.blob().then((body) => new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers }));
+    });
+  }
+  return fetch(req, { cache: 'no-cache' });
+}
+
+function cachedFallback(req) {
+  return caches.match(req).then((c) => c || (req.mode === 'navigate' ? caches.match('./index.html') : undefined));
+}
+
+function networkFirst(req) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      resolve(res || Response.error());
+    };
+    // Weak school Wi-Fi: after NETWORK_TIMEOUT_MS serve the cached copy if there is one
+    const timer = setTimeout(() => {
+      cachedFallback(req).then((c) => { if (c) finish(c); }).catch(() => {});
+    }, NETWORK_TIMEOUT_MS);
+    fetchFresh(req)
+      .then((res) => {
+        clearTimeout(timer);
+        // mobile-build.json?t=<now> is a per-check cache-buster: caching it would grow the cache forever
+        if (res && res.ok && !/\/mobile-build\.json$/i.test(new URL(req.url).pathname)) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
+        }
+        finish(res);
+      })
+      .catch(() => {
+        clearTimeout(timer);
+        cachedFallback(req).then(finish).catch(() => finish(null));
+      });
+  });
 }
 
 self.addEventListener('fetch', (event) => {
@@ -87,23 +130,12 @@ self.addEventListener('fetch', (event) => {
   }
   if (url.origin !== self.location.origin) return;
 
-  // Navigation & critical mobile shell: network-first with cached fallback
-  if (req.mode === 'navigate' || isNetworkFirstAsset(url.pathname)) {
-    event.respondWith(
-      fetch(req, { cache: 'no-cache' })
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put(req, copy)).catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => caches.match(req).then((c) => c || (req.mode === 'navigate' ? caches.match('./index.html') : undefined)))
-    );
+  if (req.mode === 'navigate' || !isStaticBinary(url.pathname)) {
+    event.respondWith(networkFirst(req));
     return;
   }
 
-  // Static assets: stale-while-revalidate for fast offline mobile startup
+  // Static binary assets: stale-while-revalidate for fast offline mobile startup
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)

@@ -70,9 +70,18 @@
     }
   }
 
+  // iPad / iPhone / Android classification from minnote-mobile-env.js (loaded first)
+  function getDeviceInfo() {
+    const env = window.__minnoteMobileEnv;
+    if (!env || typeof env.getDevice !== 'function') return null;
+    try { return env.getDevice(); } catch (_) { return null; }
+  }
+
   function shouldEnableMobileUi() {
     if (isDesktopWpf()) return false;
     if (isCapacitorNative() || isQueryForcedMobile()) return true;
+    const dev = getDeviceInfo();
+    if (dev && dev.forceMobileUi) return true;
     const w = window.innerWidth || document.documentElement.clientWidth || 1280;
     return w <= 960 || isCoarsePointer();
   }
@@ -262,16 +271,23 @@
     const w = window.innerWidth || root.clientWidth || 1280;
     const h = window.innerHeight || root.clientHeight || 800;
 
+    const dev = getDeviceInfo();
+    const formFactor = dev ? dev.formFactor : (w <= 640 ? 'phone' : (w <= 1180 ? 'tablet' : 'desktop'));
+
     root.classList.toggle('mn-mobile-app', isNative);
     root.classList.toggle('mn-mobile-ui', isMobile);
-    root.classList.toggle('mn-mobile-phone', isMobile && w <= 640);
-    root.classList.toggle('mn-mobile-tablet', isMobile && w > 640 && w <= 1180);
+    root.classList.toggle('mn-mobile-phone', isMobile && formFactor === 'phone');
+    root.classList.toggle('mn-mobile-tablet', isMobile && formFactor === 'tablet');
     root.classList.toggle('mn-mobile-landscape', isMobile && w > h && h <= 520);
+    root.classList.toggle('mn-ios-device', !!(dev && dev.isIos));
+    root.classList.toggle('mn-standalone', !!(dev && dev.isStandalone));
 
     if (isMobile) {
       root.dataset.mobilePlatform = getNativePlatform();
+      root.dataset.mobileDevice = dev ? dev.deviceKind : 'other';
     } else {
       delete root.dataset.mobilePlatform;
+      delete root.dataset.mobileDevice;
     }
 
     const vvh = (window.visualViewport && window.visualViewport.height) ? window.visualViewport.height : h;
@@ -690,7 +706,7 @@
 
   function getMetaAppVersion() {
     const meta = document.querySelector('meta[name="minnote-version"]');
-    return meta && meta.content ? normalizeVersion(meta.content) : '0.1.0.18';
+    return meta && meta.content ? normalizeVersion(meta.content) : '0.1.0.19';
   }
 
   async function getInstalledVersion() {
@@ -789,7 +805,7 @@
       '    <button type="button" class="mn-mob-btn-sm" id="mn-mob-upd-close">Đóng</button>',
       '  </div>',
       '  <div style="text-align:center;">',
-      '    <span class="mn-mob-upd-ver" id="mn-mob-upd-ver">v0.1.0.18</span>',
+      '    <span class="mn-mob-upd-ver" id="mn-mob-upd-ver">v0.1.0.19</span>',
       '  </div>',
       '  <p class="mn-mob-lock-reason" id="mn-mob-upd-meta"></p>',
       '  <div class="mn-mob-upd-notes" id="mn-mob-upd-notes"></div>',
@@ -822,7 +838,7 @@
     const linkEl = sheet.querySelector('#mn-mob-upd-link');
 
     verEl.textContent = 'v' + (data.currentVersion || '?') + ' → v' + (data.remoteVersion || '?');
-    const sizeText = data.apkSize > 0 ? (' • Kích thước APK: ' + (data.apkSize / (1024 * 1024)).toFixed(1) + ' MB') : '';
+    const sizeText = (plat === 'android' && data.apkSize > 0) ? (' • Kích thước APK: ' + (data.apkSize / (1024 * 1024)).toFixed(1) + ' MB') : '';
     metaEl.textContent = (data.releaseTitle || ('MinNote v' + data.remoteVersion)) + sizeText;
     notesEl.textContent = formatReleaseNotes(data.notes);
 

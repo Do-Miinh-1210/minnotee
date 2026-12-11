@@ -33,6 +33,8 @@
   const TRIAL_DURATION_MS = 24 * 60 * 60 * 1000;
   const CHECK_INTERVAL_MS = 15 * 1000;
   const CLOUD_SYNC_INTERVAL_MS = 10 * 60 * 1000;
+  // Edge Functions (claim-trial) can cold-start slowly: 7 s aborted every first-run claim on a new device
+  const EDGE_TIMEOUT_MS = 20 * 1000;
   const TOKEN_PREFIX = 'MNTRIAL-';
   const ZALO_ADMIN_URL = 'https://zalo.me/0339998261';
   const ADMIN_PHONE = '033.999.8261';
@@ -645,7 +647,7 @@
     const baseUrl = deobfuscate(OBF_URL).replace(/\/+$/, '');
     const anonKey = deobfuscate(OBF_KEY);
     const controller = new AbortController();
-    const timer = setTimeout(function () { controller.abort(); }, 7000);
+    const timer = setTimeout(function () { controller.abort(); }, EDGE_TIMEOUT_MS);
     try {
       const resp = await fetch(baseUrl + '/functions/v1/' + functionName, {
         method: 'POST',
@@ -1337,7 +1339,30 @@
   }
 
   let lastCloudSyncMs = 0;
-  async function refreshLicenseState(forceOnline) {
+  let refreshRunning = null;
+  let refreshPending = null;
+  let pendingForceOnline = false;
+
+  // A claim can now take up to 20 s while boot() ticks every 15 s: never run two checks at once.
+  // Callers during a run share ONE follow-up run, so a gift key redeemed mid-check is still applied.
+  function refreshLicenseState(forceOnline) {
+    if (!refreshRunning) {
+      refreshRunning = refreshLicenseStateNow(!!forceOnline).finally(function () { refreshRunning = null; });
+      return refreshRunning;
+    }
+    pendingForceOnline = pendingForceOnline || !!forceOnline;
+    if (!refreshPending) {
+      refreshPending = refreshRunning.catch(function () {}).then(function () {
+        const force = pendingForceOnline;
+        pendingForceOnline = false;
+        refreshPending = null;
+        return refreshLicenseState(force);
+      });
+    }
+    return refreshPending;
+  }
+
+  async function refreshLicenseStateNow(forceOnline) {
     try {
       if (!window.crypto || !window.crypto.subtle) {
         return failClosedState(
@@ -1576,6 +1601,14 @@
             applyStateToDom();
             return currentState;
           }
+        }
+        if (!claim.reachable) {
+          // Still locked (fail-closed), but say what is happening: boot() retries every 15 s
+          return failClosedState(
+            'Đang kết nối máy chủ bản quyền',
+            'Máy chủ cấp dùng thử phản hồi chậm hoặc mạng chập chờn. MinNote sẽ tự thử lại sau vài giây — hãy giữ ứng dụng mở và kiểm tra kết nối mạng.',
+            mid
+          );
         }
         return failClosedState(
           claim.status === 'trial_expired' ? 'Đã hết hạn dùng thử 1 ngày' : 'Chưa xác thực bản quyền',

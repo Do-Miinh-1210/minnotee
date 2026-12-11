@@ -102,7 +102,7 @@ namespace MinNote.Views
         private Border? _screen;
         private Image? _still;
         private FrameworkElement? _body;
-        private Button? _primary, _secondary, _corner;
+        private Button? _primary, _secondary, _corner, _quick;
         private bool _presenting, _blackout, _collapsed, _placed;
         private double _aspect = 16.0 / 9.0;
         private Int32Rect? _src;
@@ -115,7 +115,9 @@ namespace MinNote.Views
         public event Action? StartRequested;
         public event Action? StopRequested;
         public event Action? BlackoutToggled;
-        public event Action? Dismissed;
+
+        /// <summary>Chữ trên bảng theo trạng thái. Quick = nút bấm nhanh trên thanh thu nhỏ ("" khi bảng mở rộng).</summary>
+        public readonly record struct PanelLook(string Title, string Primary, string Secondary, string Quick, bool Body);
 
         public PresenterMonitor(Window owner, Action<string> log)
         {
@@ -134,7 +136,7 @@ namespace MinNote.Views
             _presenting = presenting;
             _blackout = presenting && blackout;
             _aspect = aspect;
-            if (!presenting) _collapsed = false;
+            // Giữ thanh thu nhỏ qua các lần cập nhật (đổi màn hình, dừng chiếu…); chỉ mở rộng lại khi bảng được tạo mới (nối TV / bật nút TV)
             if (_win == null) Create();
             if (_win == null || _sub == null || _screen == null) return;
             _sub.Text = tvLabel;
@@ -180,6 +182,22 @@ namespace MinNote.Views
         public static double ScreenHeight(double width, double aspect) => Math.Round(width / ClampAspect(aspect));
 
         /// <summary>
+        /// Thuần logic: chữ trên bảng. Thu nhỏ ("Để sau" / nút góc) ⇒ thanh nhỏ luôn còn một nút bấm nhanh
+        /// (▶ Chiếu / Bật lại hình / Màn đen) để không bao giờ mất hết nút điều khiển trình chiếu.
+        /// </summary>
+        public static PanelLook Look(bool presenting, bool blackout, bool collapsed)
+        {
+            blackout = presenting && blackout;
+            string primary = !presenting ? "▶  Bắt đầu chiếu" : blackout ? "Bật lại hình" : "Màn đen";
+            return new PanelLook(
+                Title: !presenting ? "CHƯA CHIẾU" : blackout ? "MÀN ĐEN" : "ĐANG CHIẾU",
+                Primary: primary,
+                Secondary: !presenting ? "Để sau" : "■  Dừng chiếu",
+                Quick: !collapsed ? "" : !presenting ? "▶  Chiếu" : primary,
+                Body: !collapsed);
+        }
+
+        /// <summary>
         /// Thuần logic: góc dưới-phải vùng làm việc; nếu đè lên khung cần tránh (TV giả lập khi test) thì sang góc dưới-trái.
         /// Mọi giá trị cùng một hệ đơn vị.
         /// </summary>
@@ -206,8 +224,16 @@ namespace MinNote.Views
             _corner.FontSize = 10;
             _corner.Click += (_, _) => OnCorner();
             DockPanel.SetDock(_corner, Dock.Right);
+            // Nút bấm nhanh trên thanh thu nhỏ: chiếu / bật lại hình không cần mở rộng bảng
+            _quick = MakeButton("", BtnPrimary, BtnPrimaryHover, Brushes.White, 0, 26);
+            _quick.MinWidth = 96; // khuôn nút không có lề trong ⇒ chữ căn giữa trong độ rộng tối thiểu
+            _quick.FontSize = 12;
+            _quick.Margin = new Thickness(6, 0, 6, 0);
+            _quick.Click += (_, _) => OnPrimary();
+            DockPanel.SetDock(_quick, Dock.Right);
             var header = new DockPanel { LastChildFill = true, Background = Brushes.Transparent, Cursor = Cursors.SizeAll };
             header.Children.Add(_corner);
+            header.Children.Add(_quick);
             var left = new StackPanel { Orientation = Orientation.Horizontal };
             left.Children.Add(_dot);
             left.Children.Add(titles);
@@ -331,30 +357,36 @@ namespace MinNote.Views
         private void ApplyState()
         {
             if (_win == null || _dot == null || _title == null || _hint == null || _overlay == null || _screen == null
-                || _still == null || _body == null || _primary == null || _secondary == null || _corner == null) return;
+                || _still == null || _body == null || _primary == null || _secondary == null || _corner == null || _quick == null) return;
 
+            var look = Look(_presenting, _blackout, _collapsed);
             _dot.Fill = !_presenting ? DotIdle : _blackout ? DotBlack : DotLive;
-            _title.Text = !_presenting ? "CHƯA CHIẾU" : _blackout ? "MÀN ĐEN" : "ĐANG CHIẾU";
-            _corner.Content = !_presenting ? "" : _collapsed ? "" : "";
-            _corner.ToolTip = !_presenting ? "Để sau (TV vẫn dùng như màn hình thường)" : _collapsed ? "Mở rộng bảng màn hình phụ" : "Thu gọn";
-            _body.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
+            _title.Text = look.Title;
+            _corner.Content = _collapsed ? "\uE740" : "\uE921";
+            _corner.ToolTip = _collapsed ? "Mở rộng bảng màn hình phụ" : "Thu nhỏ bảng (vẫn còn nút để chiếu / bật lại hình)";
+            _body.Visibility = look.Body ? Visibility.Visible : Visibility.Collapsed;
 
             _hint.Visibility = _presenting ? Visibility.Collapsed : Visibility.Visible;
             _hint.Text = "TV / máy chiếu vẫn đang dùng như màn hình thường. Khung trên là hình sẽ chiếu (chỉ trang viết, không có thanh công cụ). " +
                          "Không dùng máy chiếu thì tắt nút TV trên thanh công cụ.";
             bool primaryBlue = !_presenting || _blackout;
-            _primary.Content = !_presenting ? "▶  Bắt đầu chiếu" : _blackout ? "Bật lại hình" : "Màn đen";
-            _primary.ToolTip = !_presenting ? "Chiếu trang viết lên TV / máy chiếu" : _blackout ? "TV hiện lại trang viết" : "Tạm cho TV màn đen (học sinh không thấy bảng)";
+            string primaryTip = !_presenting ? "Chiếu trang viết lên TV / máy chiếu" : _blackout ? "TV hiện lại trang viết" : "Tạm che bảng: TV hiện logo MinNote chạy vòng vòng (học sinh không thấy bảng)";
+            _primary.Content = look.Primary;
+            _primary.ToolTip = primaryTip;
             SetButtonColors(_primary, primaryBlue ? BtnPrimary : BtnGhost, primaryBlue ? BtnPrimaryHover : BtnGhostHover, primaryBlue ? Brushes.White : TextMain);
-            _secondary.Content = !_presenting ? "Để sau" : "■  Dừng chiếu";
+            _quick.Content = look.Quick;
+            _quick.ToolTip = primaryTip;
+            _quick.Visibility = look.Quick.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            SetButtonColors(_quick, primaryBlue ? BtnPrimary : BtnGhost, primaryBlue ? BtnPrimaryHover : BtnGhostHover, primaryBlue ? Brushes.White : TextMain);
+            _secondary.Content = look.Secondary;
             _secondary.Foreground = _presenting ? TextStop : TextMain;
-            _secondary.ToolTip = !_presenting ? "Không chiếu lúc này" : "Thôi chiếu, TV trở lại màn hình thường";
+            _secondary.ToolTip = !_presenting ? "Thu bảng thành thanh nhỏ (vẫn còn nút ▶ Chiếu), TV dùng như màn hình thường" : "Thôi chiếu, TV trở lại màn hình thường";
 
             bool picture = !_blackout && _content != ProjectorContent.Blank;
             _screen.Background = !_presenting ? StandbyScreen : picture ? _screenBg : Brushes.Black;
             _still.Visibility = !_blackout && _content == ProjectorContent.Still ? Visibility.Visible : Visibility.Collapsed;
             _still.Opacity = _presenting ? 1.0 : StandbyOpacity / 255.0;
-            _overlay.Text = _blackout ? "Học sinh đang thấy màn đen"
+            _overlay.Text = _blackout ? "Học sinh đang thấy logo MinNote chạy vòng vòng (màn đen)"
                 : picture ? ""
                 : _presenting ? "Bảng viết đang bị che — TV để màn đen" : "Chưa có trang viết để chiếu";
             _overlay.Visibility = _overlay.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
@@ -416,14 +448,13 @@ namespace MinNote.Views
             if (hr != 0) _log($"[Presenter] DwmUpdateThumbnailProperties lỗi 0x{hr:X8}");
         }
 
-        private void OnCorner()
+        private void OnCorner() => SetCollapsed(!_collapsed);
+
+        private void SetCollapsed(bool collapsed)
         {
-            if (!_presenting)
-            {
-                Dismissed?.Invoke();
-                return;
-            }
-            _collapsed = !_collapsed;
+            if (_collapsed == collapsed) return;
+            _collapsed = collapsed;
+            _log($"[Presenter] {(collapsed ? "Thu nhỏ bảng màn hình phụ" : "Mở rộng bảng màn hình phụ")}");
             ApplyState();
         }
 
@@ -435,14 +466,14 @@ namespace MinNote.Views
 
         private void OnSecondary()
         {
-            if (!_presenting) Dismissed?.Invoke();
+            if (!_presenting) SetCollapsed(true); // "Để sau": thu thành thanh nhỏ, không đóng hẳn (trước đây mất hết nút, phải tắt/bật nút TV)
             else StopRequested?.Invoke();
         }
 
         private void OnHeaderDown(object sender, MouseButtonEventArgs e)
         {
             if (_win == null || IsInsideButton(e.OriginalSource as DependencyObject)) return;
-            if (_collapsed && e.ClickCount == 2) { _collapsed = false; ApplyState(); return; }
+            if (_collapsed && e.ClickCount == 2) { SetCollapsed(false); return; }
             try { _win.DragMove(); }
             catch (InvalidOperationException ex) { _log($"[Presenter] Kéo bảng: {ex.Message}"); }
         }

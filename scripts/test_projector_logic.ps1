@@ -104,6 +104,117 @@ Check(PresenterMonitor.PlacePanel(work, panel, new System.Windows.Rect(960, 540,
 Check(PresenterMonitor.ScreenHeight(314, 16.0 / 9.0) == 177, "khung xem trước 16:9");
 Check(PresenterMonitor.ClampAspect(double.NaN) == 16.0 / 9.0 && PresenterMonitor.ClampAspect(10) == 2.4, "tỉ lệ lỗi / siêu rộng được kẹp");
 
+// Bảng thu nhỏ (Để sau / Thu nhỏ) luôn còn một nút bấm nhanh để chiếu / bật lại hình — không bao giờ mất hết nút
+Check(PresenterMonitor.Look(false, false, true) is { Quick: "▶  Chiếu", Body: false, Title: "CHƯA CHIẾU" }, "thu nhỏ khi chưa chiếu -> nút ▶ Chiếu");
+Check(PresenterMonitor.Look(true, true, true) is { Quick: "Bật lại hình", Title: "MÀN ĐEN" }, "thu nhỏ khi màn đen -> nút Bật lại hình");
+Check(PresenterMonitor.Look(true, false, true) is { Quick: "Màn đen", Title: "ĐANG CHIẾU" }, "thu nhỏ khi đang chiếu -> nút Màn đen");
+Check(PresenterMonitor.Look(true, false, false) is { Quick: "", Body: true, Primary: "Màn đen", Secondary: "■  Dừng chiếu" }, "mở rộng -> đủ nút, không có nút bấm nhanh");
+Check(PresenterMonitor.Look(false, true, false) is { Title: "CHƯA CHIẾU", Primary: "▶  Bắt đầu chiếu" }, "chưa chiếu thì bỏ qua cờ màn đen");
+Check(new[] { false, true }.SelectMany(p => new[] { false, true }.SelectMany(b => new[] { false, true }.Select(c => PresenterMonitor.Look(p, b, c))))
+    .All(l => l.Body ? l.Primary.Length > 0 : l.Quick.Length > 0), "mọi trạng thái đều còn nút để chiếu / bật lại hình");
+
+// Màn đen: logo MinNote chạy vòng vòng (dội 4 cạnh TV) — tầm chạy đúng, không chia 0, dọc/ngang lệch nhịp để đi khắp màn
+var bounce = ProjectorIdleLogo.Plan(2560, 1440, 400, 450);
+Check(bounce.RangeX == 2160 && bounce.RangeY == 990, "logo màn đen: chạy hết bề ngang / bề dọc TV, không lọt ra ngoài");
+Check(bounce.SecondsX > 5 && bounce.SecondsX < 30 && bounce.SecondsY > 3, "logo màn đen: chạy chậm, dịu mắt (vài giây mỗi lượt)");
+Check(Math.Abs(bounce.RangeX / bounce.SecondsX - bounce.RangeY / bounce.SecondsY) > 1, "logo màn đen: tốc độ dọc khác ngang -> không lặp mãi một đường chéo");
+var tiny = ProjectorIdleLogo.Plan(100, 80, 400, 450);
+Check(tiny.RangeX == 0 && tiny.RangeY == 0 && tiny.SecondsX >= 1 && tiny.SecondsY >= 1, "logo màn đen: TV nhỏ hơn logo / số đo hỏng -> đứng yên, không chia 0");
+
+string? logoError = null;
+var logoSta = new System.Threading.Thread(() =>
+{
+    try
+    {
+        var idle = new ProjectorIdleLogo(_ => { });
+        var host = new System.Windows.Window { Width = 640, Height = 360, Left = -2000, Top = 40, ShowActivated = false, ShowInTaskbar = false,
+            WindowStyle = System.Windows.WindowStyle.None, ResizeMode = System.Windows.ResizeMode.NoResize, Content = idle.Surface };
+        host.Show();
+        host.UpdateLayout();
+        Check(idle.Logo != null && idle.Surface.Visibility != System.Windows.Visibility.Visible && !idle.IsAnimating, "logo màn đen: nạp được logo MinNote, chưa bật thì ẩn và không chạy");
+        idle.SetActive(true);
+        host.UpdateLayout();
+        Check(idle.Surface.Visibility == System.Windows.Visibility.Visible && idle.IsAnimating, "logo màn đen: bật Màn đen -> logo hiện và chạy");
+        // TV 640x360: logo 79 px + khoảng 4 + dòng chữ 24 ⇒ chạm đủ bốn mép (trước đây dùng nhầm cỡ ảnh gốc 256 px nên quay đầu sớm)
+        Check(idle.Current.RangeX == 561 && idle.Current.RangeY == 253, $"logo màn đen: chạy tới sát mép TV (tầm {idle.Current.RangeX}x{idle.Current.RangeY}, cần 561x253)");
+        idle.SetActive(false);
+        Check(idle.Surface.Visibility != System.Windows.Visibility.Visible && !idle.IsAnimating, "logo màn đen: tắt Màn đen -> logo ẩn, dừng chạy (không tốn CPU)");
+        host.Close();
+    }
+    catch (Exception ex) { logoError = ex.ToString(); }
+});
+logoSta.SetApartmentState(System.Threading.ApartmentState.STA);
+logoSta.Start();
+logoSta.Join();
+Check(logoError == null, "logo màn đen chạy không lỗi" + (logoError == null ? "" : ": " + logoError));
+
+// Giao diện thật: bấm "Để sau" ⇒ bảng KHÔNG đóng hẳn mà thu thành thanh nhỏ còn nút ▶ Chiếu (trước đây mất hết nút)
+string? uiError = null;
+var sta = new System.Threading.Thread(() =>
+{
+    try
+    {
+        var owner = new System.Windows.Window { Width = 160, Height = 90, Left = 40, Top = 40, ShowActivated = false, ShowInTaskbar = false,
+            WindowStyle = System.Windows.WindowStyle.None, Title = "T-owner" };
+        owner.Show();
+        var pm = new PresenterMonitor(owner, _ => { });
+        int starts = 0, blacks = 0;
+        pm.StartRequested += () => starts++;
+        pm.BlackoutToggled += () => blacks++;
+        System.Collections.Generic.IEnumerable<System.Windows.Controls.Button> Buttons(System.Windows.DependencyObject d)
+        {
+            if (d is System.Windows.Controls.Button b) yield return b;
+            for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+                foreach (var x in Buttons(System.Windows.Media.VisualTreeHelper.GetChild(d, i))) yield return x;
+        }
+        bool Shown(System.Windows.FrameworkElement e)
+        {
+            for (System.Windows.DependencyObject? d = e; d != null; d = System.Windows.Media.VisualTreeHelper.GetParent(d))
+                if (d is System.Windows.UIElement u && u.Visibility != System.Windows.Visibility.Visible) return false;
+            return true;
+        }
+        System.Windows.Window? Panel() => owner.OwnedWindows.Cast<System.Windows.Window>().FirstOrDefault(w => w.Title == "MinNote — Màn hình phụ");
+        System.Windows.Controls.Button? Btn(string text)
+        {
+            var w = Panel();
+            if (w == null) return null;
+            w.UpdateLayout();
+            return Buttons(w).FirstOrDefault(b => Shown(b) && (b.Content as string)?.Contains(text, StringComparison.Ordinal) == true);
+        }
+        System.Windows.Controls.Button? Corner(string tip)
+        {
+            var w = Panel();
+            return w == null ? null : Buttons(w).FirstOrDefault(b => Shown(b) && (b.ToolTip as string)?.StartsWith(tip, StringComparison.Ordinal) == true);
+        }
+        void Click(System.Windows.Controls.Button? b) =>
+            b?.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+        pm.Show(false, false, "TV", 16.0 / 9.0, System.Windows.Int32Rect.Empty);
+        Check(Btn("Bắt đầu chiếu") != null && Btn("Để sau") != null, "UI: bảng mở ra có Bắt đầu chiếu / Để sau");
+        Click(Btn("Để sau"));
+        Check(pm.IsShown && Panel() != null && Btn("Chiếu") != null && Btn("Bắt đầu chiếu") == null, "UI: Để sau -> bảng thu nhỏ, vẫn còn nút ▶ Chiếu");
+        pm.Show(false, false, "TV", 16.0 / 9.0, System.Windows.Int32Rect.Empty); // đổi cấu hình màn hình ⇒ controller gọi lại Show
+        Check(Btn("Chiếu") != null && Btn("Bắt đầu chiếu") == null, "UI: cập nhật lại bảng vẫn giữ thanh thu nhỏ");
+        Click(Btn("Chiếu"));
+        Check(starts == 1, "UI: bấm ▶ Chiếu trên thanh thu nhỏ -> bắt đầu chiếu");
+        pm.Show(true, true, "TV", 16.0 / 9.0, System.Windows.Int32Rect.Empty);
+        Check(Btn("Bật lại hình") != null && Btn("Dừng chiếu") == null, "UI: thanh thu nhỏ khi màn đen -> có nút Bật lại hình");
+        Click(Btn("Bật lại hình"));
+        Check(blacks == 1, "UI: bấm Bật lại hình trên thanh thu nhỏ -> tắt màn đen");
+        Click(Corner("Mở rộng"));
+        Check(Btn("Dừng chiếu") != null && Btn("Bật lại hình") != null, "UI: mở rộng lại -> đủ nút Bật lại hình / Dừng chiếu");
+        Click(Corner("Thu nhỏ"));
+        Check(Btn("Dừng chiếu") == null && Btn("Bật lại hình") != null, "UI: nút góc Thu nhỏ khi đang chiếu -> còn nút bấm nhanh");
+        pm.Dispose();
+        owner.Close();
+    }
+    catch (Exception ex) { uiError = ex.ToString(); }
+});
+sta.SetApartmentState(System.Threading.ApartmentState.STA);
+sta.Start();
+sta.Join();
+Check(uiError == null, "UI bảng màn hình phụ chạy không lỗi" + (uiError == null ? "" : ": " + uiError));
+
 // Dải trang liền mạch trên/dưới: vùng viết 1126×595 px CSS lên TV 960×600 (FitRect ⇒ hình 960×507 tại y=46), ảnh dải 125 px CSS
 static bool Near(double a, double b) => Math.Abs(a - b) < 1e-6;
 var fit = ProjectorController.FitRect(1126, 595, 960, 600);

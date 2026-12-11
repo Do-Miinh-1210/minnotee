@@ -790,4 +790,117 @@ html.dark .mn-mob-upd-pill {
 .mn-mob-lock-upd-btn.is-visible {
   display: inline-flex;
 }
+
+/* ============================================================================
+   9. iPad / iPhone "THÊM VÀO MH CHÍNH" INSTALL CARD (Safari & in-app browsers)
+   ============================================================================ */
+.mn-ios-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 9600;
+  width: min(420px, calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  max-height: calc(var(--mn-vvh, 100dvh) - 120px - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 14px 16px 12px;
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.97);
+  color: #0f172a;
+  font: 400 13px/1.45 "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.08);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: mn-ios-hint-in 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes mn-ios-hint-in {
+  from { opacity: 0; transform: translate(-50%, 12px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mn-ios-hint { animation: none; }
+}
+.mn-ios-hint-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.mn-ios-hint-icon {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
+}
+.mn-ios-hint-titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.mn-ios-hint-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #1d4ed8;
+}
+.mn-ios-hint-sub {
+  font-size: 11.5px;
+  color: #475569;
+}
+.mn-ios-hint-steps {
+  margin: 0 0 8px;
+  padding-left: 20px;
+}
+.mn-ios-hint-steps li {
+  margin: 3px 0;
+}
+.mn-ios-hint-note {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.1);
+  color: #92400e;
+  font-size: 12px;
+}
+.mn-ios-hint-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.mn-ios-hint-btn {
+  height: 36px;
+  min-width: 88px;
+  padding: 0 16px;
+  border: 1px solid rgba(37, 99, 235, 0.35);
+  border-radius: 10px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font: 600 13px/1 "Be Vietnam Pro", system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+.mn-ios-hint-btn:active {
+  background: #dbeafe;
+}
+.mn-ios-hint-btn:focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+html.dark .mn-ios-hint {
+  background: rgba(30, 34, 48, 0.97);
+  color: #e2e8f0;
+  border-color: rgba(96, 165, 250, 0.35);
+}
+html.dark .mn-ios-hint-title { color: #93c5fd; }
+html.dark .mn-ios-hint-sub { color: #94a3b8; }
+html.dark .mn-ios-hint-note {
+  background: rgba(245, 158, 11, 0.14);
+  color: #fcd34d;
+}
+html.dark .mn-ios-hint-btn {
+  background: #273147;
+  color: #e2e8f0;
+  border-color: #3b4863;
+}
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */
