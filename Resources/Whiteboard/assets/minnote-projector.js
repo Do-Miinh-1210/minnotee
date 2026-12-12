@@ -730,5 +730,15 @@
       };
     }
   });
+
+  /** Bút vẽ lên toàn màn hình Windows (ngoài MinNote); cùng tác dụng với phím Ctrl+Shift+D. */
+  window.__minnoteScreenInk = Object.freeze({
+    available: hasHost,
+    toggle: function () {
+      if (!hasHost) return false;
+      post({ type: 'SCREEN_INK_TOGGLE' });
+      return true;
+    }
+  });
 })();
 // [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1).

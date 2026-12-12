@@ -706,7 +706,7 @@
 
   function getMetaAppVersion() {
     const meta = document.querySelector('meta[name="minnote-version"]');
-    return meta && meta.content ? normalizeVersion(meta.content) : '0.1.0.19';
+    return meta && meta.content ? normalizeVersion(meta.content) : '0.1.0.20';
   }
 
   async function getInstalledVersion() {
@@ -805,7 +805,7 @@
       '    <button type="button" class="mn-mob-btn-sm" id="mn-mob-upd-close">Đóng</button>',
       '  </div>',
       '  <div style="text-align:center;">',
-      '    <span class="mn-mob-upd-ver" id="mn-mob-upd-ver">v0.1.0.19</span>',
+      '    <span class="mn-mob-upd-ver" id="mn-mob-upd-ver">v0.1.0.20</span>',
       '  </div>',
       '  <p class="mn-mob-lock-reason" id="mn-mob-upd-meta"></p>',
       '  <div class="mn-mob-upd-notes" id="mn-mob-upd-notes"></div>',

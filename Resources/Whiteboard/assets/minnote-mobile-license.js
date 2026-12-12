@@ -997,7 +997,8 @@
     title: '',
     reason: '',
     badgeText: '',
-    expiryText: ''
+    expiryText: '',
+    expiresMs: null
   };
   let guardObserver = null;
   let expiryTimerId = 0;
@@ -1467,7 +1468,8 @@
             title: cloudLic.status === 'trial' ? 'Dùng thử 1 ngày (Supabase)' : 'Đã kích hoạt',
             reason: 'Chủ sở hữu: ' + cloudLic.name + ' • Gói: ' + cloudLic.tier + ' • Hạn dùng: ' + cloudLic.expiry,
             badgeText: cloudLic.status === 'trial' && nextExpMs ? ('Dùng thử: ' + formatRemaining(nextExpMs, effectiveNowMs)) : cloudLic.tier,
-            expiryText: cloudLic.expiry
+            expiryText: cloudLic.expiry,
+            expiresMs: (nextExpMs !== null && Number.isFinite(nextExpMs)) ? nextExpMs : null
           };
           applyStateToDom();
           return currentState;
@@ -1515,7 +1517,8 @@
             title: kindLabel,
             reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
             badgeText: 'Tặng: ' + rem,
-            expiryText: expDisplay
+            expiryText: expDisplay,
+            expiresMs: giftFallback.expiresMs
           };
           applyStateToDom();
           return currentState;
@@ -1564,7 +1567,8 @@
           title: kindLabel,
           reason: kindLabel + ' • Còn lại: ' + rem + ' (' + expDisplay + '). Gửi Mã thiết bị cho Admin để kích hoạt bản quyền chính thức.',
           badgeText: 'Tặng: ' + rem,
-          expiryText: expDisplay
+          expiryText: expDisplay,
+          expiresMs: trial.expiresMs
         };
         applyStateToDom();
         return currentState;
@@ -1596,7 +1600,8 @@
               title: 'Dùng thử 1 ngày (Supabase)',
               reason: 'Đã xác thực máy chủ Supabase • Hạn dùng: ' + signedTrial.expiry,
               badgeText: signedTrial.expiresMs ? ('Dùng thử: ' + formatRemaining(signedTrial.expiresMs, effectiveNowMs)) : 'Dùng thử 1 ngày',
-              expiryText: signedTrial.expiry
+              expiryText: signedTrial.expiry,
+              expiresMs: signedTrial.expiresMs || null
             };
             applyStateToDom();
             return currentState;
@@ -1656,6 +1661,7 @@
     verifyGiftToken: verifyGiftTrialToken,
     openModal: openLicenseModal,
     isLocked: function () { return !!currentState.locked; },
+    contact: { zalo: ZALO_ADMIN_URL, phone: ADMIN_PHONE },
     setUpdateInfo: function (info) {
       pendingUpdateInfo = info || null;
       syncLockUpdateBanner();

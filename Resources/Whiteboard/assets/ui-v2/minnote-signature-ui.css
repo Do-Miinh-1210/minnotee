@@ -7775,4 +7775,46 @@ html.dark .mn-iah-pre.is-on {
     scroll-behavior: auto !important;
   }
 }
+/* Cài đặt trên điện thoại: danh mục thành hàng ngang trên cùng, nội dung dùng hết bề ngang (trước đây chỉ còn ~95px) */
+@media (max-width: 640px) {
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .dialog-body {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: auto minmax(0, 1fr) auto !important;
+    min-height: 0;
+  }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .mn-set-nav {
+    grid-column: 1;
+    grid-row: 1;
+    flex-direction: row;
+    gap: 6px;
+    padding: 8px 10px;
+    overflow-x: auto;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+  html.dark .dialog.settings.mn-set-studio .mn-set-nav { border-bottom-color: #1f2937; }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .mn-set-nav-title,
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .mn-set-nav-sep { display: none; }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .mn-set-nav-btn {
+    width: auto !important;
+    flex: 0 0 auto;
+    white-space: nowrap !important;
+  }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .settings-grid {
+    grid-column: 1 !important;
+    grid-row: 2 !important;
+    padding: 12px !important;
+    max-height: none !important;
+  }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio[data-mn-set-tab="all"] .settings-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  html[data-ui="v2"] .dialog.settings.mn-set-studio .dialog-actions {
+    grid-column: 1 !important;
+    grid-row: 3 !important;
+    padding: 10px 12px !important;
+  }
+}
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */

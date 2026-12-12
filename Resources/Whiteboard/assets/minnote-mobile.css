@@ -903,4 +903,62 @@ html.dark .mn-ios-hint-btn {
   color: #e2e8f0;
   border-color: #3b4863;
 }
+/* Cài đặt → Bản quyền: đếm ngược ngày / giờ / phút + Gia hạn (minnote-license-settings.js) */
+.mn-lic-settings .mn-lic-status { display: flex; flex-direction: column; gap: 6px; }
+.mn-lic-settings .mn-lic-title { font-weight: 600; }
+.mn-lic-settings .mn-lic-lead { font-size: 13px; opacity: 0.8; }
+.mn-lic-settings .mn-lic-countdown { display: flex; gap: 8px; }
+.mn-lic-settings .mn-lic-unit {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 4px;
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.08);
+  border: 1px solid rgba(37, 99, 235, 0.22);
+}
+.mn-lic-settings .mn-lic-unit b { font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; color: #1d4ed8; }
+.mn-lic-settings .mn-lic-unit span { font-size: 12px; opacity: 0.75; }
+.mn-lic-settings.is-urgent .mn-lic-unit { background: rgba(245, 158, 11, 0.12); border-color: rgba(245, 158, 11, 0.4); }
+.mn-lic-settings.is-urgent .mn-lic-unit b { color: #b45309; }
+.mn-lic-settings.is-expired .mn-lic-lead { color: #dc2626; font-weight: 600; opacity: 1; }
+.mn-lic-settings .mn-lic-until { font-size: 13px; opacity: 0.8; }
+.mn-lic-settings .mn-lic-mid { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.mn-lic-settings .mn-lic-mid strong { font-family: ui-monospace, Consolas, monospace; letter-spacing: 0.5px; color: #b45309; }
+.mn-lic-settings .mn-lic-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.mn-lic-settings .mn-lic-extend {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 18px;
+  border-radius: 8px;
+  background: #2563eb;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.mn-lic-settings .mn-lic-hint, .mn-lic-settings .mn-lic-key-lbl { font-size: 12px; opacity: 0.75; }
+.mn-lic-settings .mn-lic-key-row { display: flex; gap: 8px; }
+.mn-lic-settings .mn-lic-key-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line, #d4d4d8);
+  border-radius: 8px;
+  font-family: ui-monospace, Consolas, monospace;
+  background: transparent;
+  color: inherit;
+}
+.mn-lic-settings .mn-lic-msg { font-size: 13px; min-height: 1em; }
+.mn-lic-settings .mn-lic-msg.is-ok { color: #15803d; }
+.mn-lic-settings .mn-lic-msg.is-err { color: #dc2626; }
+html.dark .mn-lic-settings .mn-lic-unit { background: rgba(96, 165, 250, 0.12); border-color: rgba(96, 165, 250, 0.3); }
+html.dark .mn-lic-settings .mn-lic-unit b { color: #93c5fd; }
+html.dark .mn-lic-settings .mn-lic-mid strong { color: #fcd34d; }
+html.dark .mn-lic-settings.is-urgent .mn-lic-unit b { color: #fcd34d; }
+html.dark .mn-lic-settings .mn-lic-msg.is-ok { color: #4ade80; }
+html.dark .mn-lic-settings .mn-lic-msg.is-err { color: #f87171; }
 /* [DM-COPYRIGHT-CORE: DoMiinhMath] Copyright (c) 2026 Đỗ Miinh Math — MinNote Proprietary (TDM-Reservation: 1). */

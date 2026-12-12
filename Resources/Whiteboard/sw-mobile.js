@@ -18,7 +18,7 @@
 /* MinNote Mobile PWA Offline Service Worker (Web/PWA only; inert on Windows WPF & Capacitor native) */
 'use strict';
 
-const CACHE_VERSION = '0.1.0.19';
+const CACHE_VERSION = '0.1.0.20';
 const CACHE_NAME = 'minnote-mobile-pwa-v' + CACHE_VERSION;
 const CORE_SHELL = [
   './',
@@ -31,6 +31,7 @@ const CORE_SHELL = [
   './assets/minnote-mobile-env.js',
   './assets/minnote-mobile-bridge.js',
   './assets/minnote-mobile-license.js',
+  './assets/minnote-license-settings.js',
   './assets/minnote-vault.js',
   './assets/index-BQ73TrLm.css',
   './assets/index-CTbULhps.js',

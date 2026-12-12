@@ -95,6 +95,7 @@ namespace MinNote
         private RecorderOverlayController? _recOverlay;
         private ProjectorController? _projector;
         private LiveStageController? _liveStage;
+        private ScreenInkController? _screenInk;
         private int _nativeRecStopping;
         private string _nativeRecDocName = "";
         private UpdateInfo? _availableUpdate;
@@ -229,10 +230,19 @@ namespace MinNote
                 try { _recOverlay?.Dispose(); } catch { }
                 try { _projector?.Dispose(); } catch (Exception ex) { Log($"[Projector] Dispose: {ex.Message}"); }
                 try { _liveStage?.Dispose(); } catch (Exception ex) { Log($"[LiveStage] Dispose: {ex.Message}"); }
+                try { _screenInk?.Dispose(); } catch (Exception ex) { Log($"[ScreenInk] Dispose: {ex.Message}"); }
                 try { NativeScreenRecorder.Instance.Dispose(); } catch { }
                 try { MininkEmfService.Instance.Dispose(); } catch { }
                 try { VideoRecorderService.Instance.Dispose(); } catch { }
             };
+
+            // Bút vẽ lên toàn màn hình Windows: Ctrl+Shift+D bật/tắt, Ctrl+Shift+M chuyển Vẽ ↔ Chuột
+            try
+            {
+                _screenInk = new ScreenInkController(Log, IsWhiteboardAllowed, msg => _ = ShowWebToastAsync(msg, "warning"));
+                _screenInk.RegisterHotkeys();
+            }
+            catch (Exception ex) { Log($"[ScreenInk] Khởi tạo lỗi: {ex.Message}"); }
 
             // Đồng bộ thời gian thực hai chiều với MatrixExamAI Pro (config.json, question_bank.db, figures/)
             MatrixExamSyncService.Instance.SyncChanged += OnMeaSyncChanged;
@@ -1156,6 +1166,10 @@ namespace MinNote
                     else if (msgType == "PROJECTOR_SET_ON" || msgType == "PROJECTOR_SET_AREA" || msgType == "PROJECTOR_SNAPSHOT" || msgType == "PROJECTOR_BANDS" || msgType == "LIVE_STAGE_SET_ON" || msgType == "LIVE_STREAM_OPEN")
                     {
                         HandleProjectorMessage(msgType, root);
+                    }
+                    else if (msgType == "SCREEN_INK_TOGGLE")
+                    {
+                        _screenInk?.Toggle();
                     }
                     else if (msgType == "REC_NATIVE_FREEZE")
                     {

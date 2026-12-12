@@ -91,6 +91,14 @@ html.dark {
   cursor: var(--board-cursor, default) !important;
 }
 
+/* Bút cảm ứng: bảng tự vẽ con trỏ ở đầu bút (paintPenTip) ⇒ ẩn con trỏ Windows, kẻo hiện HAI bàn tay.
+ * Lớp .pen-tip do showPointer() gắn (scripts/apply_pen_tip_cursor_patch.js). Đặt SAU khối trên để thắng !important cùng độ ưu tiên. */
+.board[data-cursor] .board-scroller.pen-tip,
+.board[data-cursor] .board-scroller.pen-tip[data-tool],
+.board[data-cursor] .board-scroller.pen-tip * {
+  cursor: none !important;
+}
+
 /* ============================================================================
  * 2. SHARED MODAL SHELL (.mn-v80-backdrop / .mn-v80-modal)
  * ============================================================================ */
